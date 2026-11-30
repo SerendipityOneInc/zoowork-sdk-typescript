@@ -139,6 +139,7 @@ async function main() {
       && second.artifact.sha256 !== firstArtifact.sha256, 'v2_artifact_content_mismatch')
     check(third.artifact.artifact_id === v3.artifact_id && third.artifact.source_path === checkout.path
       && third.artifact.sha256 === hash(checkedOut)
+      && third.artifact.sha256 !== firstArtifact.sha256
       && third.artifact.sha256 !== second.artifact.sha256, 'v3_artifact_content_mismatch')
     const works = await client.listWorks(agentId, { page: 1 })
     check(works.works.some(work => work.work_id === v1.work_id && work.head_version === 3), 'work_missing_from_list')
