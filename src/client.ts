@@ -32,6 +32,9 @@ import type {
 import { createDeveloperApi, type DeveloperApi } from './developer-api.js'
 import { parseSSE, isObj } from './sse.js'
 import { normalizeEvent, type SessionEvent } from './events.js'
+import type {
+  DraftRead, DraftUpdate, WorkDetail, WorkPage, WorkPageOptions, WorkRestoreInput, WorkVersion, WorkVersionPage,
+} from './works.js'
 import {
   createVaultApi,
   type SessionIsolation,
@@ -1385,6 +1388,8 @@ export interface ListAllEventsOptions {
 /** Options for {@link ZooworkClient.streamEvents}. */
 export interface StreamEventsOptions {
   signal?: AbortSignal
+  /** Developer Preview. Explicitly opt in to transient draft notices. */
+  deltas?: readonly DraftUpdate['type'][]
 }
 
 /**
@@ -1668,8 +1673,10 @@ export interface ArtifactRecord {
   size?: number
   sha256?: string
   status?: ArtifactStatus
-  /** Absent until the upload finalizes — a row without it answers `409 artifact_not_ready` to download. */
+  /** Omitted before finalization and when the Artifact belongs to a private Work. */
   url?: string
+  work_id?: string
+  work_version?: number
   created_at?: string
   finalized_at?: string | null
   deleted_at?: string | null
@@ -2341,7 +2348,8 @@ export interface ZooworkClient extends DeveloperApi, VaultApi {
    * The stream is SESSION-scoped and unbounded: it does NOT close when a turn ends, and the
    * server closes it on idle. Detect turn end with `isRunFinished`, and resume by passing the
    * last event's `cursor`. `chat.delta` preview frames are skipped — they are snapshot-replace
-   * frames on a separate Redis-only lane, not durable events.
+   * frames on a separate Redis-only lane, not durable events. Pass
+   * `deltas: ['draft.updated']` to also receive transient draft notices, which carry no cursor.
    */
   streamEvents(agentId: string, sessionId: string, opts?: StreamEventsOptions & EventCursorPosition): AsyncGenerator<SessionEvent>
   /**
@@ -2419,6 +2427,16 @@ export interface ZooworkClient extends DeveloperApi, VaultApi {
    * against staging — doing so needs an artifact a real turn published first.
    */
   deleteArtifact(agentId: string, artifactId: string): Promise<ArtifactRecord>
+
+  // ── Works and drafts (Developer Preview) ──
+  listWorks(agentId: string, opts?: WorkPageOptions): Promise<WorkPage>
+  getWork(agentId: string, workId: string): Promise<WorkDetail>
+  listWorkVersions(agentId: string, workId: string, opts?: WorkPageOptions): Promise<WorkVersionPage>
+  restoreWork(agentId: string, workId: string, input: WorkRestoreInput): Promise<WorkVersion>
+  setWorkPublic(agentId: string, workId: string, isPublic: boolean): Promise<WorkDetail>
+  deleteWork(agentId: string, workId: string): Promise<void>
+  getLatestDraft(agentId: string, sessionId: string): Promise<DraftRead>
+  getDraft(agentId: string, sessionId: string, draftId: string): Promise<DraftRead>
 
   // ── automation: schedules, wake ──
   listSchedules(agentId: string): Promise<ScheduleRecord[]>
@@ -2642,6 +2660,8 @@ export function createZooworkClient(cfg: ZooworkConfig = {}): ZooworkClient {
 
   const agents = (id: string): string => `/agents/${encodeURIComponent(id)}`
   const sessions = (id: string): string => `${agents(id)}/sessions`
+  const works = (id: string): string => `${agents(id)}/works`
+  const work = (id: string, workId: string): string => `${works(id)}/${encodeURIComponent(workId)}`
   const schedules = (id: string): string => `${agents(id)}/schedules`
   const environments = (id: string): string => `/environments/${encodeURIComponent(id)}`
   const query = (params: Record<string, string | number | undefined>): string => {
@@ -2716,6 +2736,11 @@ export function createZooworkClient(cfg: ZooworkConfig = {}): ZooworkClient {
     const sel = { owner_uid: own.owner_uid, org_id: own.org_id }
     ownershipByAgent.set(agentId, sel)
     return sel
+  }
+
+  const readDraft = async (agentId: string, sessionId: string, draftId: string): Promise<DraftRead> => {
+    const sel = await artifactSelectors(agentId)
+    return json(`${sessions(agentId)}/${encodeURIComponent(sessionId)}/drafts/${encodeURIComponent(draftId)}${query(sel)}`)
   }
 
   const bytes = async (path: string): Promise<Uint8Array> => {
@@ -3262,9 +3287,15 @@ export function createZooworkClient(cfg: ZooworkConfig = {}): ZooworkClient {
     async *streamEvents(agentId: string, sessionId: string, opts: StreamEventsOptions & AnyEventPosition = {}) {
       const after = opts.after ?? 0
       let lastSeq = after
-      const qs = query(opts.cursor !== undefined ? { cursor: opts.cursor } : { after: after > 0 ? after : undefined })
-      const path = `${sessions(agentId)}/${encodeURIComponent(sessionId)}/events/stream${qs}`
+      const wantDrafts = opts.deltas?.includes('draft.updated') ?? false
       try {
+        const selectors = wantDrafts ? await artifactSelectors(agentId) : {}
+        const qs = query({
+          ...(opts.cursor !== undefined ? { cursor: opts.cursor } : { after: after > 0 ? after : undefined }),
+          ...selectors,
+          deltas: wantDrafts ? 'draft.updated' : undefined,
+        })
+        const path = `${sessions(agentId)}/${encodeURIComponent(sessionId)}/events/stream${qs}`
         const res = await doFetch(`${base}${path}`, {
           headers: { Authorization: `Bearer ${bearer}`, Accept: 'text/event-stream' },
           ...(opts.signal ? { signal: opts.signal } : {}),
@@ -3275,6 +3306,10 @@ export function createZooworkClient(cfg: ZooworkConfig = {}): ZooworkClient {
         for await (const msg of parseSSE(res.body)) {
           if (msg.event === 'event_delta') continue
           if (!isObj(msg.data)) continue
+          if (msg.data.type === 'draft.updated') {
+            if (wantDrafts) yield normalizeEvent(msg.data)
+            continue
+          }
           const ev = normalizeEvent(msg.data, msg.id)
           // The server already resumes from `after`; this guards the boundary event being
           // replayed when a dropped connection is re-established.
@@ -3353,6 +3388,37 @@ export function createZooworkClient(cfg: ZooworkConfig = {}): ZooworkClient {
         method: 'DELETE',
       })
     },
+
+    listWorks: async (agentId, opts = {}) => {
+      const sel = await artifactSelectors(agentId)
+      return json(`${works(agentId)}${query({ ...sel, page: opts.page, limit: opts.limit })}`)
+    },
+    getWork: async (agentId, workId) => {
+      const sel = await artifactSelectors(agentId)
+      return json(`${work(agentId, workId)}${query(sel)}`)
+    },
+    listWorkVersions: async (agentId, workId, opts = {}) => {
+      const sel = await artifactSelectors(agentId)
+      return json(`${work(agentId, workId)}/versions${query({ ...sel, page: opts.page, limit: opts.limit })}`)
+    },
+    restoreWork: async (agentId, workId, { version, request_id }) => {
+      const sel = await artifactSelectors(agentId)
+      return json(`${work(agentId, workId)}:restore${query(sel)}`, {
+        method: 'POST', body: JSON.stringify({ version, request_id }),
+      })
+    },
+    setWorkPublic: async (agentId, workId, isPublic) => {
+      const sel = await artifactSelectors(agentId)
+      return json(`${work(agentId, workId)}:set-public${query(sel)}`, {
+        method: 'POST', body: JSON.stringify({ public: isPublic }),
+      })
+    },
+    deleteWork: async (agentId, workId) => {
+      const sel = await artifactSelectors(agentId)
+      await json(`${work(agentId, workId)}${query(sel)}`, { method: 'DELETE' })
+    },
+    getLatestDraft: (agentId, sessionId) => readDraft(agentId, sessionId, 'latest'),
+    getDraft: readDraft,
 
     listSchedules: async (agentId) => {
       const data = await json<{ schedules?: ScheduleRecord[] }>(schedules(agentId))

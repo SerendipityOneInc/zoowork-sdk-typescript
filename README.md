@@ -191,6 +191,8 @@ for await (const ev of zc.streamEvents(agent.agent_id, session.session_id)) {
 }
 ```
 
+For opt-in draft events, see [Artifact versions](#artifact-versions-developer-preview).
+
 Three things worth knowing before you write that loop:
 
 - **The stream is session-scoped and does not close when a turn ends.** The server closes it after an idle period. Break on `isRunFinished(ev)` yourself, or you block until that timeout.
@@ -367,6 +369,34 @@ re-resolves an access URL (`downloadArtifact` mints a fresh one; the URL is a re
 capability, so treat it like a secret), and deletes. These routes demand `owner_uid`/`org_id`
 selectors; the SDK derives both from the agent's own projection and caches them, at the cost of
 one extra GET on first use.
+
+### Artifact versions (Developer Preview)
+
+A Work is the version history of one deliverable, and each version is an Artifact. When
+Works is enabled, publishing HTML or Markdown through `artifact_publish` appends a version
+for the same path. The tool receipt can include `work_id`, `version`, and `latest_url`;
+Artifact records can include `work_id` and `work_version`. The tool's details can include
+`workRef`, and an `agent.assistant` event can carry multiple `workRefs` in its payload.
+To edit a specific version, ask the Agent to call `work_checkout` with the Work ID and
+version, then edit and publish the returned path.
+
+`listWorks` and `listWorkVersions` take `{ page, limit }` and return `page` and
+`has_more`. Use `getWork` for the head, `restoreWork(agentId, workId, { version, request_id })`
+to append a restored version, `setWorkPublic(agentId, workId, false)` to revoke public
+links, and `deleteWork` to remove the Work. Reuse `request_id` if retrying a restore.
+A version's Artifact URL targets that version. `latest_url` follows the head. Both are
+omitted while private, and making a Work public again issues new links.
+
+For live previews, explicitly pass `{ deltas: ['draft.updated'] }` to `streamEvents`.
+Use `draftUpdate(event)` to read the notice and `getDraft(agentId, sessionId, draftId)`
+for its content. Call `getLatestDraft(agentId, sessionId)` after reconnecting. A skipped
+notice can return the previous snapshot on read, and expired drafts return HTTP 410.
+Draft notices have no resume cursor. Save the cursor from durable events and use the
+draft sequence in the notice to discard stale preview updates.
+
+See the [local Works acceptance check](e2e/README.md#artifact-versions).
+
+### System prompt
 
 `getSystemPrompt` answers the pinned template version and the rendered result;
 `previewSystemPrompt` assembles the exact prompt for a given set of runtime facts without
