@@ -2720,10 +2720,12 @@ export function createZooworkClient(cfg: ZooworkConfig = {}): ZooworkClient {
    * immutable for the life of an agent, so the cache never needs invalidating.
    */
   const ownershipByAgent = new Map<string, Pick<Ownership, 'owner_uid' | 'org_id'>>()
-  const artifactSelectors = async (agentId: string): Promise<Pick<Ownership, 'owner_uid' | 'org_id'>> => {
+  const artifactSelectors = async (
+    agentId: string, signal?: AbortSignal,
+  ): Promise<Pick<Ownership, 'owner_uid' | 'org_id'>> => {
     const hit = ownershipByAgent.get(agentId)
     if (hit) return hit
-    const projection = await json<AgentRecord>(agents(agentId))
+    const projection = await json<AgentRecord>(agents(agentId), { signal })
     const own = projection.ownership
     if (!own?.owner_uid || !own.org_id) {
       throw new ZooworkError(
@@ -3289,7 +3291,7 @@ export function createZooworkClient(cfg: ZooworkConfig = {}): ZooworkClient {
       let lastSeq = after
       const wantDrafts = opts.deltas?.includes('draft.updated') ?? false
       try {
-        const selectors = wantDrafts ? await artifactSelectors(agentId) : {}
+        const selectors = wantDrafts ? await artifactSelectors(agentId, opts.signal) : {}
         const qs = query({
           ...(opts.cursor !== undefined ? { cursor: opts.cursor } : { after: after > 0 ? after : undefined }),
           ...selectors,

@@ -373,12 +373,19 @@ one extra GET on first use.
 ### Artifact versions (Developer Preview)
 
 A Work is the version history of one deliverable, and each version is an Artifact. When
-Works is enabled, publishing HTML or Markdown through `artifact_publish` appends a version
-for the same path. The tool receipt can include `work_id`, `version`, and `latest_url`;
-Artifact records can include `work_id` and `work_version`. The tool's details can include
-`workRef`, and an `agent.assistant` event can carry multiple `workRefs` in its payload.
-To edit a specific version, ask the Agent to call `work_checkout` with the Work ID and
-version, then edit and publish the returned path.
+Works is enabled, `artifact_publish` assigns HTML or Markdown files to a Work in this order.
+
+1. A path under `/workspace/.works/<id>/v<n>/` selects that Work and uses `n` as the base version.
+2. An explicit `work_id` selects an existing Work.
+3. `new: true` creates a new Work.
+4. Otherwise, the source path matches an active Work for the Agent or starts a new one.
+
+Publishing from a Session created with `isolation: "session"` produces a Session-scoped
+Artifact without a Work. The tool receipt for a Work can include `work_id`, `version`, and
+`latest_url`. Artifact records can include `work_id` and `work_version`. The tool's details
+can include `workRef`, and an `agent.assistant` event can carry multiple `workRefs` in its
+payload. To edit a specific version, ask the Agent to call `work_checkout` with the Work ID
+and version, then edit and publish the returned path.
 
 `listWorks` and `listWorkVersions` take `{ page, limit }` and return `page` and
 `has_more`. Use `getWork` for the head, `restoreWork(agentId, workId, { version, request_id })`

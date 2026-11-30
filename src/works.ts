@@ -74,6 +74,11 @@ export interface PublishedArtifactRef {
   url: string
 }
 
+/** Private Artifact reference from an isolated Session's tool result. */
+export interface SessionArtifactRef extends Omit<PublishedArtifactRef, 'url'> {
+  visibility: 'session'
+}
+
 /** JSON in the successful artifact_publish tool result's text block. */
 export interface ArtifactPublishReceipt extends Omit<PublishedArtifactRef, 'url'> {
   status: 'published'
@@ -90,6 +95,7 @@ export interface ArtifactPublishReceipt extends Omit<PublishedArtifactRef, 'url'
 export interface ArtifactPublishDetails {
   workRef?: WorkRef
   publishedArtifact?: PublishedArtifactRef
+  sessionArtifact?: SessionArtifactRef
   [k: string]: unknown
 }
 

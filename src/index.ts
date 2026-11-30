@@ -295,6 +295,7 @@ export type {
   DraftSnapshotNotice,
   DraftUpdate,
   PublishedArtifactRef,
+  SessionArtifactRef,
   WorkDetail,
   WorkPage,
   WorkPageOptions,

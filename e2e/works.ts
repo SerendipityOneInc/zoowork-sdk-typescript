@@ -2,10 +2,10 @@
 import { randomUUID } from 'node:crypto'
 import { parseArgs } from 'node:util'
 import {
-  createZooworkClient, draftUpdate, isRunFinished, runOutcome, ZooworkError,
-  type DraftSnapshotNotice, type SessionEvent, type WorkRef,
+  createZooworkClient, draftUpdate, isRunFinished, runOutcome, toolCall, ZooworkError,
+  type DraftSnapshotNotice, type SessionEvent, type ToolCall, type WorkRef,
 } from '@zoowork-ai/sdk'
-import { check, safeFailure } from './guard.ts'
+import { check, hash, safeFailure } from './guard.ts'
 
 async function main() {
   const { values } = parseArgs({
@@ -62,19 +62,35 @@ async function main() {
     return row.value
   }
 
-  async function publish(prompt: string, expectedVersion: number): Promise<WorkRef> {
+  async function publish(
+    prompt: string, expectedVersion: number, checkout?: { path: string; version: number },
+  ): Promise<WorkRef> {
     const { events: receipts } = await client.postEvents(agentId!, sessionId, [
       { type: 'user.message', content: prompt, idempotency_key: `${tag}-${expectedVersion}` },
     ])
     check(receipts.length === 1 && receipts[0].accepted !== false, 'message_rejected')
     const refs: WorkRef[] = []
+    const checkouts: { runId?: string; call: ToolCall }[] = []
     for (;;) {
       const event = await readEvent()
       if (event.eventType === 'agent.assistant' && Array.isArray(event.payload.workRefs)) {
         refs.push(...event.payload.workRefs as WorkRef[])
       }
+      const call = toolCall(event)
+      if (call?.toolName === 'work_checkout' && call.phase !== 'start') {
+        checkouts.push({ runId: event.runId, call })
+      }
       if (!isRunFinished(event)) continue
       check(runOutcome(event) === 'succeeded', 'agent_turn_failed')
+      if (checkout) {
+        const calls = checkouts.filter(entry => entry.runId === event.runId)
+        check(event.runId && calls.length, 'checkout_receipt_missing')
+        for (const { call } of calls) {
+          check(call.phase === 'end' && call.isError === false, 'checkout_failed')
+          const receipt = JSON.parse(call.resultPreview ?? 'null') as { path?: string; version?: number } | null
+          check(receipt?.path === checkout.path && receipt.version === checkout.version, 'checkout_receipt_mismatch')
+        }
+      }
       const ref = refs.find(ref => ref.title === tag && ref.version === expectedVersion)
       check(ref, `missing_publication_ref_v${expectedVersion}`)
       return ref
@@ -100,19 +116,30 @@ async function main() {
     'draft_snapshot_mismatch')
     console.log('publish_v1_and_read_draft')
 
+    const revised = `${marker} revised`
+    const checkedOut = `${marker} checked out`
+    const checkout = { path: `/workspace/.works/${v1.work_id}/v1/${tag}.md`, version: 1 }
     const v2 = await publish(
-      `Use the write tool to replace ${path} with "${marker} revised". Publish that same path once with artifact_publish and title "${tag}". Omit work_id and new.`,
+      `Use the write tool to replace ${path} with exactly "${revised}" with no trailing newline. Publish that same path once with artifact_publish and title "${tag}". Omit work_id and new.`,
       2,
     )
     check(v2.work_id === v1.work_id, 'same_path_did_not_append')
     const v3 = await publish(
-      `Call work_checkout with work_id "${v1.work_id}" and version 1. Use the write tool to replace the returned file with "${marker} checked out". Publish that returned path once with artifact_publish and title "${tag}".`,
-      3,
+      `Call work_checkout with work_id "${v1.work_id}" and version 1. Use the write tool to replace the returned file with exactly "${checkedOut}" with no trailing newline. Publish that returned path once with artifact_publish and title "${tag}".`,
+      3, checkout,
     )
     check(v3.work_id === v1.work_id, 'checkout_did_not_append')
     const page = await client.listWorkVersions(agentId, v1.work_id, { page: 1, limit: 2 })
-    check(page.has_more && page.versions[0]?.version === 3 && page.versions[0].base_version === 1
-      && page.versions[1]?.version === 2 && page.versions[1].base_version === 1, 'version_history_mismatch')
+    const [third, second] = page.versions
+    check(page.has_more && third?.version === 3 && third.base_version === 1
+      && second?.version === 2 && second.base_version === 1, 'version_history_mismatch')
+    const firstArtifact = initial.head.artifact
+    check(second.artifact.artifact_id === v2.artifact_id && second.artifact.source_path === path
+      && firstArtifact.sha256 && second.artifact.sha256 === hash(revised)
+      && second.artifact.sha256 !== firstArtifact.sha256, 'v2_artifact_content_mismatch')
+    check(third.artifact.artifact_id === v3.artifact_id && third.artifact.source_path === checkout.path
+      && third.artifact.sha256 === hash(checkedOut)
+      && third.artifact.sha256 !== second.artifact.sha256, 'v3_artifact_content_mismatch')
     const works = await client.listWorks(agentId, { page: 1 })
     check(works.works.some(work => work.work_id === v1.work_id && work.head_version === 3), 'work_missing_from_list')
     console.log('publish_v2_and_checkout_v3')

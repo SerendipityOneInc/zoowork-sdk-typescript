@@ -1,7 +1,7 @@
 import { expect, expectTypeOf, test } from 'vitest'
 import {
   createZooworkClient, draftUpdate, SESSION_EVENT_TYPES, ZooworkError,
-  type ArtifactPublishDetails, type ArtifactPublishReceipt, type ArtifactRecord, type SessionEvent,
+  type ArtifactPublishDetails, type ArtifactPublishReceipt, type ArtifactRecord, type SessionArtifactRef, type SessionEvent,
 } from './index.js'
 
 const baseUrl = 'https://sdk-contract.test/service/v1'
@@ -140,6 +140,41 @@ test('draft opt-in preserves durable and unknown events without moving the resum
   expect(events[3]).toMatchObject({ cursor: 'pse1:5', payload: { retained: true } })
 })
 
+test('aborting the first draft subscription cancels a blocked Agent lookup', async () => {
+  const abort = new AbortController()
+  const paths: string[] = []
+  let observed: AbortSignal | null | undefined
+  let onStarted!: () => void
+  let releaseLookup!: () => void
+  const started = new Promise<void>(resolve => { onStarted = resolve })
+  const client = createZooworkClient({
+    baseUrl, apiKey: 'synthetic',
+    fetch: async (url, init) => {
+      paths.push(new URL(url).pathname)
+      if (paths.length > 1) return new Response('')
+      observed = init?.signal
+      return new Promise<Response>((resolve, reject) => {
+        releaseLookup = () => resolve(Response.json({ ownership }))
+        observed?.addEventListener('abort', () => reject(abort.signal.reason), { once: true })
+        onStarted()
+      })
+    },
+  })
+  const next = client.streamEvents(agent, session, {
+    deltas: ['draft.updated'], signal: abort.signal,
+  }).next()
+
+  try {
+    await started
+    abort.abort()
+    expect(observed).toBe(abort.signal)
+    await expect(next).resolves.toEqual({ done: true, value: undefined })
+    expect(paths).toEqual([prefix])
+  } finally {
+    releaseLookup()
+  }
+})
+
 test('artifact reads and receipt types accept both pre-Works and versioned fields', async () => {
   const replies = [Response.json(oldArtifact), Response.json(artifact)]
   const { client } = mockClient(() => replies.shift()!)
@@ -159,4 +194,8 @@ test('artifact reads and receipt types accept both pre-Works and versioned field
     workRef: { work_id: workId, version: 1, title: 'Example', artifact_id: original.artifactId },
   } satisfies ArtifactPublishDetails
   expect(additional.version).toBe(metadata.workRef.version)
+  const { url: _, status: _status, ...file } = original
+  const isolated: ArtifactPublishDetails = { sessionArtifact: { ...file, visibility: 'session' } }
+  expectTypeOf(isolated.sessionArtifact).toEqualTypeOf<SessionArtifactRef | undefined>()
+  expect(isolated).toEqual({ sessionArtifact: { ...file, visibility: 'session' } })
 })
