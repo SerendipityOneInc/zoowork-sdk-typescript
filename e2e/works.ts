@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { parseArgs } from 'node:util'
 import {
   createZooworkClient, draftUpdate, isRunFinished, runOutcome, toolCall, ZooworkError,
-  type DraftSnapshotNotice, type SessionEvent, type ToolCall, type WorkRef,
+  type DraftSnapshotNotice, type ToolCall, type WorkRef,
 } from '@zoowork-ai/sdk'
 import { check, hash, safeFailure } from './guard.ts'
 
@@ -32,7 +32,8 @@ async function main() {
       const response = await fetch(input, {
         ...init, redirect: 'error', signal: init?.signal ?? AbortSignal.timeout(30_000),
       })
-      if (response.ok && response.headers.get('content-type')?.startsWith('text/event-stream')) {
+      if (new URL(input).searchParams.get('stream') === 'drafts'
+        && response.ok && response.headers.get('content-type')?.startsWith('text/event-stream')) {
         streamReady()
       }
       return response
@@ -44,23 +45,19 @@ async function main() {
   const marker = `# ${tag}`
   const { session_id: sessionId } = await client.createSession(agentId, { isolation: 'shared' })
   const cancel = new AbortController()
-  const events = client.streamEvents(agentId, sessionId, {
-    deltas: ['draft.updated'], signal: AbortSignal.any([cancel.signal, AbortSignal.timeout(300_000)]),
-  })
-  let first = events.next()
-  let draft: DraftSnapshotNotice | undefined
+  const signal = AbortSignal.any([cancel.signal, AbortSignal.timeout(300_000)])
+  const events = client.streamEvents(agentId, sessionId, { signal })
   let cleanupWorkId: string | undefined
 
-  async function readEvent(): Promise<SessionEvent> {
-    const row = await first
-    check(!row.done, 'session_stream_closed')
-    const update = draftUpdate(row.value)
-    if (update?.kind === 'snapshot' && update.path === path) draft = update
-    first = events.next()
-    // Observe pending failures here as well as at the next read.
-    void first.catch(() => {})
-    return row.value
+  async function waitForDraft(): Promise<DraftSnapshotNotice> {
+    for await (const event of client.streamEvents(agentId!, sessionId, { draftsOnly: true, signal })) {
+      const update = draftUpdate(event)
+      if (update?.kind === 'snapshot' && update.path === path) return update
+    }
+    check(false, 'draft_stream_closed')
   }
+
+  const pendingDraft = waitForDraft()
 
   async function publish(
     prompt: string, expectedVersion: number, checkout?: { path: string; version: number },
@@ -72,7 +69,9 @@ async function main() {
     const refs: WorkRef[] = []
     const checkouts: { runId?: string; call: ToolCall }[] = []
     for (;;) {
-      const event = await readEvent()
+      const row = await events.next()
+      check(!row.done, 'session_stream_closed')
+      const event = row.value
       if (event.eventType === 'agent.assistant' && Array.isArray(event.payload.workRefs)) {
         refs.push(...event.payload.workRefs as WorkRef[])
       }
@@ -98,7 +97,7 @@ async function main() {
   }
 
   try {
-    await Promise.race([ready, first.then(row => check(!row.done, 'session_stream_closed'))])
+    await Promise.race([ready, pendingDraft])
     const v1 = await publish(
       `Use the write tool to write exactly "${marker}" to ${path}. Use artifact_publish on that path with title "${tag}". Publish exactly once.`,
       1,
@@ -107,7 +106,7 @@ async function main() {
     check(initial.head.artifact.source_path === path && initial.head.artifact.session_id === sessionId, 'unexpected_work_source')
     cleanupWorkId = v1.work_id
     check(initial.public && initial.head_version === 1 && initial.head.artifact.artifact_id === v1.artifact_id, 'v1_not_created')
-    while (!draft) await readEvent()
+    const draft = await pendingDraft
     const byId = await client.getDraft(agentId, sessionId, draft.draft_id)
     const latest = await client.getLatestDraft(agentId, sessionId)
     check(byId.kind === 'snapshot' && latest.kind === 'snapshot'
@@ -169,7 +168,7 @@ async function main() {
     console.log('delete_work')
   } finally {
     cancel.abort()
-    await events.return(undefined)
+    await Promise.allSettled([pendingDraft, events.return(undefined)])
     try {
       if (cleanupWorkId) await client.deleteWork(agentId, cleanupWorkId)
     } finally {

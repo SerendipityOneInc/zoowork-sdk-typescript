@@ -140,40 +140,72 @@ test('draft opt-in preserves durable and unknown events without moving the resum
   expect(events[3]).toMatchObject({ cursor: 'pse1:5', payload: { retained: true } })
 })
 
-test('aborting the first draft subscription cancels a blocked Agent lookup', async () => {
-  const abort = new AbortController()
-  const paths: string[] = []
-  let observed: AbortSignal | null | undefined
-  let onStarted!: () => void
-  let releaseLookup!: () => void
-  const started = new Promise<void>(resolve => { onStarted = resolve })
-  const client = createZooworkClient({
-    baseUrl, apiKey: 'synthetic',
-    fetch: async (url, init) => {
-      paths.push(new URL(url).pathname)
-      if (paths.length > 1) return new Response('')
-      observed = init?.signal
-      return new Promise<Response>((resolve, reject) => {
-        releaseLookup = () => resolve(Response.json({ ownership }))
-        observed?.addEventListener('abort', () => reject(abort.signal.reason), { once: true })
-        onStarted()
-      })
-    },
-  })
-  const next = client.streamEvents(agent, session, {
-    deltas: ['draft.updated'], signal: abort.signal,
-  }).next()
-
-  try {
-    await started
-    abort.abort()
-    expect(observed).toBe(abort.signal)
-    await expect(next).resolves.toEqual({ done: true, value: undefined })
-    expect(paths).toEqual([prefix])
-  } finally {
-    releaseLookup()
-  }
+test('drafts-only subscriptions send ownership and receive only live draft frames', async () => {
+  const sse = ': ping\n\n'
+    + 'id: pse1:4\ndata: {"seq":4,"event_type":"run.started"}\n\n'
+    + `data: ${JSON.stringify(notice)}\n\n`
+    + `data: ${JSON.stringify(skipped)}\n\n`
+  const { client, requests } = mockClient(() => new Response(sse))
+  const events: SessionEvent[] = []
+  for await (const event of client.streamEvents(agent, session, {
+    draftsOnly: true, cursor: 'pse1:3',
+  })) events.push(event)
+  expect(requests.map(({ url }) => url.pathname)).toEqual([
+    prefix, prefix + '/sessions/session%2Ftest/events/stream',
+  ])
+  expect(Object.fromEntries(requests[1].url.searchParams)).toEqual({ ...ownership, stream: 'drafts' })
+  expect(events).toEqual([
+    { seq: -1, eventType: 'draft.updated', payload: notice },
+    { seq: -1, eventType: 'draft.updated', payload: skipped },
+  ])
 })
+
+test('drafts-only subscriptions preserve the server error when previews are unavailable', async () => {
+  const { client, requests } = mockClient(() => Response.json({
+    error: { type: 'not_found', message: 'draft preview is unavailable' },
+  }, { status: 404 }))
+  const next = client.streamEvents(agent, session, { draftsOnly: true, deltas: ['draft.updated'] }).next()
+  await expect(next).rejects.toMatchObject({ status: 404, type: 'not_found' })
+  expect(Object.fromEntries(requests[1].url.searchParams)).toEqual({ ...ownership, stream: 'drafts' })
+})
+
+test.each([{ deltas: ['draft.updated'] as const }, { draftsOnly: true }])(
+  'aborting the first draft subscription with %o cancels a blocked Agent lookup',
+  async (options) => {
+    const abort = new AbortController()
+    const paths: string[] = []
+    let observed: AbortSignal | null | undefined
+    let onStarted!: () => void
+    let releaseLookup!: () => void
+    const started = new Promise<void>(resolve => { onStarted = resolve })
+    const client = createZooworkClient({
+      baseUrl, apiKey: 'synthetic',
+      fetch: async (url, init) => {
+        paths.push(new URL(url).pathname)
+        if (paths.length > 1) return new Response('')
+        observed = init?.signal
+        return new Promise<Response>((resolve, reject) => {
+          releaseLookup = () => resolve(Response.json({ ownership }))
+          observed?.addEventListener('abort', () => reject(abort.signal.reason), { once: true })
+          onStarted()
+        })
+      },
+    })
+    const next = client.streamEvents(agent, session, {
+      ...options, signal: abort.signal,
+    }).next()
+
+    try {
+      await started
+      abort.abort()
+      expect(observed).toBe(abort.signal)
+      await expect(next).resolves.toEqual({ done: true, value: undefined })
+      expect(paths).toEqual([prefix])
+    } finally {
+      releaseLookup()
+    }
+  },
+)
 
 test('artifact reads and receipt types accept both pre-Works and versioned fields', async () => {
   const replies = [Response.json(oldArtifact), Response.json(artifact)]

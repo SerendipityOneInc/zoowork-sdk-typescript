@@ -395,6 +395,8 @@ A version's Artifact URL targets that version. `latest_url` follows the head. Bo
 omitted while private, and making a Work public again issues new links.
 
 For live previews, explicitly pass `{ deltas: ['draft.updated'] }` to `streamEvents`.
+Pass `{ draftsOnly: true }` to subscribe to live draft notices via `stream=drafts`
+without replaying or polling durable events.
 Use `draftUpdate(event)` to read the notice and `getDraft(agentId, sessionId, draftId)`
 for its content. Call `getLatestDraft(agentId, sessionId)` after reconnecting. A skipped
 notice can return the previous snapshot on read, and expired drafts return HTTP 410.

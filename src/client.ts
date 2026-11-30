@@ -1388,8 +1388,10 @@ export interface ListAllEventsOptions {
 /** Options for {@link ZooworkClient.streamEvents}. */
 export interface StreamEventsOptions {
   signal?: AbortSignal
-  /** Developer Preview. Explicitly opt in to transient draft notices. */
+  /** Developer Preview. Receive transient draft notices alongside durable events. */
   deltas?: readonly DraftUpdate['type'][]
+  /** Developer Preview. Receive only live draft notices. Resume positions are ignored. */
+  draftsOnly?: boolean
 }
 
 /**
@@ -2350,6 +2352,7 @@ export interface ZooworkClient extends DeveloperApi, VaultApi {
    * last event's `cursor`. `chat.delta` preview frames are skipped — they are snapshot-replace
    * frames on a separate Redis-only lane, not durable events. Pass
    * `deltas: ['draft.updated']` to also receive transient draft notices, which carry no cursor.
+   * Pass `draftsOnly: true` for just live draft notices and read the latest draft on reconnect.
    */
   streamEvents(agentId: string, sessionId: string, opts?: StreamEventsOptions & EventCursorPosition): AsyncGenerator<SessionEvent>
   /**
@@ -3289,10 +3292,11 @@ export function createZooworkClient(cfg: ZooworkConfig = {}): ZooworkClient {
     async *streamEvents(agentId: string, sessionId: string, opts: StreamEventsOptions & AnyEventPosition = {}) {
       const after = opts.after ?? 0
       let lastSeq = after
-      const wantDrafts = opts.deltas?.includes('draft.updated') ?? false
+      const draftsOnly = opts.draftsOnly === true
+      const wantDrafts = draftsOnly || opts.deltas?.includes('draft.updated') === true
       try {
         const selectors = wantDrafts ? await artifactSelectors(agentId, opts.signal) : {}
-        const qs = query({
+        const qs = query(draftsOnly ? { ...selectors, stream: 'drafts' } : {
           ...(opts.cursor !== undefined ? { cursor: opts.cursor } : { after: after > 0 ? after : undefined }),
           ...selectors,
           deltas: wantDrafts ? 'draft.updated' : undefined,
@@ -3312,6 +3316,7 @@ export function createZooworkClient(cfg: ZooworkConfig = {}): ZooworkClient {
             if (wantDrafts) yield normalizeEvent(msg.data)
             continue
           }
+          if (draftsOnly) continue
           const ev = normalizeEvent(msg.data, msg.id)
           // The server already resumes from `after`; this guards the boundary event being
           // replayed when a dropped connection is re-established.
