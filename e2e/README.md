@@ -401,21 +401,3 @@ If cleanup is interrupted, recover the recorded IDs from `session-model-result.j
 uncertain Agent create, match the exact `sdk_e2e_run` label and generated Agent name. For an
 uncertain Session create, match `metadata.run_id` within that Agent. Finish recovery before
 starting another run.
-
-## Artifact versions
-
-Start a local Engine with the Works changes, `WORKS_ENABLED=1`, Redis and Artifact
-storage, and use a disposable running Agent whose shared Sessions can call `write`,
-`artifact_publish` and `work_checkout`. Use the local Engine Service bearer in
-`ZOOWORK_API_KEY` with `/v1`, or a local Project key with `/service/v1` at the local
-Managed Agents gateway.
-
-```sh
-pnpm build
-node e2e/works.ts --base-url http://127.0.0.1:PORT/v1 --agent AGENT_ID
-```
-
-The check opens a new shared Session, subscribes to draft notices, reads the draft by ID
-and as latest, then checks same-path publishing, checkout and republish, restore,
-public link rotation, and deletion. It deletes its Session and the identified Work.
-Use a disposable Agent because published source files remain in its workspace.

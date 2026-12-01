@@ -3,11 +3,6 @@
 All notable changes to `@zoowork-ai/sdk` (formerly `@zooclaw-agents/sdk`). Dates are the
 day the behaviour was verified, not the day it was written.
 
-## Unreleased
-
-- Manage versioned Artifacts through the Works API (Developer Preview). Opt in to
-  `draft.updated` on the Session event stream and read drafts by ID or latest.
-
 ## 0.20.0 — 2026-11-26
 
 - Share a Platform Build Agent with `publishBuild`, `createShareLink`, `listShareLinks`,

@@ -8,18 +8,16 @@
  *   deprecated `after` lane    → REST { seq, run_id, ... } stays snake_case, SSE frames arrive
  *                                camelCase { seq, runId, eventType, createdAt, ... }
  *
- * Durable shapes use event_type or eventType. Opt-in draft notices carry type at the top level.
- * normalizeEvent maps them to the same eventType field. Legacy shapes verified against staging 2026-08-05; unified lane
+ * No shape carries a top-level `type`. `normalizeEvent` absorbs all of them once, so callers
+ * switch on a single field. Legacy shapes verified against staging 2026-08-05; unified lane
  * (input echo, pse1 cursors, idempotent postEvents) verified 2026-08-19.
  *
- * Durable events use SESSION_EVENT_TYPES or PUBLIC_INPUT_EVENT_TYPES. draft.updated is transient.
+ * The vocabulary is SESSION_EVENT_TYPES plus PUBLIC_INPUT_EVENT_TYPES, mirrored from the API.
  * Unknown types pass through unchanged rather than throwing — the API is Developer Preview
  * and may add types within a version.
  */
 
-import type { DraftUpdate } from './works.js'
-
-/** Durable SESSION_EVENT_TYPES, mirrored from the API. */
+/** SESSION_EVENT_TYPES, mirrored from the API. */
 export const SESSION_EVENT_TYPES = [
   'run.started',
   'run.finished',
@@ -56,16 +54,15 @@ export const PUBLIC_INPUT_EVENT_TYPES = [
 
 export type PublicInputEventType = (typeof PUBLIC_INPUT_EVENT_TYPES)[number]
 
-/** A session event, normalized across the REST and SSE shapes. */
+/** A durable session event, normalized across the REST and SSE shapes. */
 export interface SessionEvent {
   /**
    * Durable per-session sequence: strictly increasing, not necessarily contiguous. It orders
-   * events; it is not a resume position. Transient draft notices use -1 here, with the draft
-   * sequence in payload.seq. The unified history and the deprecated engine-only
+   * events; it is not a resume position. The unified history and the deprecated engine-only
    * lane number events differently, so never pass it as `after`. Resume with `cursor`.
    */
   seq: number
-  eventType: SessionEventType | PublicInputEventType | DraftUpdate['type'] | string
+  eventType: SessionEventType | PublicInputEventType | string
   payload: Record<string, unknown>
   runId?: string
   turn?: number
@@ -87,7 +84,6 @@ const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : und
 /** Accepts either wire shape (and an SSE `id:` line as the seq fallback). */
 export function normalizeEvent(raw: unknown, sseId?: string): SessionEvent {
   const r = isObj(raw) ? raw : {}
-  if (r.type === 'draft.updated') return { seq: -1, eventType: 'draft.updated', payload: r }
   let seq = typeof r.seq === 'number' ? r.seq : -1
   // A bare-integer id is the deprecated lane's seq; any other id is an opaque resume token,
   // so a future token version keeps stamping `cursor` (only the seq fallback pins `pse1:`).
@@ -110,13 +106,6 @@ export function normalizeEvent(raw: unknown, sseId?: string): SessionEvent {
     ...(processedAt !== undefined ? { processedAt } : {}),
     ...(cursor !== undefined ? { cursor } : {}),
   }
-}
-
-/** Typed payload for a snapshot or skipped draft notice. */
-export function draftUpdate(event: SessionEvent): DraftUpdate | undefined {
-  const { payload } = event
-  if (event.eventType !== 'draft.updated' || (payload.kind !== 'snapshot' && payload.kind !== 'skipped')) return
-  return payload as DraftUpdate
 }
 
 /**
