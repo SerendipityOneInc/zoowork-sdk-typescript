@@ -138,7 +138,6 @@ export {
   PUBLIC_INPUT_EVENT_TYPES,
   type PublicInputEventType,
   normalizeEvent,
-  draftUpdate,
   isRunFinished,
   runOutcome,
   messageText,
@@ -285,23 +284,3 @@ export type {
   WebhookBatchRedeliveryInput,
   DeveloperApi,
 } from './developer-api.js'
-
-export type {
-  ArtifactPublishDetails,
-  ArtifactPublishReceipt,
-  DraftRead,
-  DraftSkippedNotice,
-  DraftSnapshot,
-  DraftSnapshotNotice,
-  DraftUpdate,
-  PublishedArtifactRef,
-  SessionArtifactRef,
-  WorkDetail,
-  WorkPage,
-  WorkPageOptions,
-  WorkRef,
-  WorkRestoreInput,
-  WorkSummary,
-  WorkVersion,
-  WorkVersionPage,
-} from './works.js'
