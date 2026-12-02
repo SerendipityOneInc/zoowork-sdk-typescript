@@ -29,6 +29,7 @@ import type {
   ShareLinkCreated,
   UpdateInstalledAgentInput,
 } from './build.js'
+import { createAppsApi, type AppsApi } from './apps.js'
 import { createDeveloperApi, type DeveloperApi } from './developer-api.js'
 import { parseSSE, isObj } from './sse.js'
 import { normalizeEvent, type SessionEvent } from './events.js'
@@ -1896,6 +1897,7 @@ export interface SessionCreateInput {
 type NoVaultFields = { [K in Exclude<keyof SessionVaultFields, 'isolation'>]?: never }
 
 export interface ZooworkClient extends DeveloperApi, VaultApi {
+  readonly apps: AppsApi
   listModels(): Promise<ModelInfo[]>
 
   // ── agents ──
@@ -2801,6 +2803,7 @@ export function createZooworkClient(cfg: ZooworkConfig = {}): ZooworkClient {
   }
 
   const client: ZooworkClient = {
+    apps: createAppsApi(json, query, buildWriteHeaders),
     ...createDeveloperApi(json, bytes, artifactSelectors),
     ...createVaultApi(json, vaultFailure, { query, sessions }),
     listModels: async () => {

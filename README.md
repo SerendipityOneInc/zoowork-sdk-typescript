@@ -717,3 +717,12 @@ precondition and uses `409 config_version_changed`.
 
 See the [public guides](https://zoowork.ai/docs/) for supported workflows. These notes do not
 change SDK transport behavior or make unavailable endpoints usable.
+
+### Apps
+
+Use a Project Key on your backend to manage published Agent Apps. List apps with
+`client.apps.list({ limit: 20 })`, or call
+`client.apps.viewerSessions.create(appId, { external_user_id, role: 'contributor', parent_origin }, operationId)`
+and hand the returned `embed_url` to that signed-in user. The link contains a one-time
+code and should stay out of logs. Reuse the same operation ID when retrying a write.
+Organization members and email invitations are managed through ZooWork.

@@ -293,6 +293,7 @@ test('the client built from the entry point exposes every documented method', ()
     'deleteAgentSkill',
     'listChannels',
     'addChannel',
+    'apps',
     'updateChannel',
     'removeChannel',
     'startChannelSetup',
