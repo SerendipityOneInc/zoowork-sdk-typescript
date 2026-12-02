@@ -14,7 +14,10 @@ export interface AppLimits {
   viewer_models_per_minute?: number
   viewer_concurrent_models?: number
   app_models_per_day?: number
-  /** At most 20. */
+  /**
+   * Caps paid tool calls in model follow-up steps, up to 20.
+   * Native web search and fetch share a fixed limit of 20 calls per Agent run in v1.
+   */
   paid_tool_calls_per_run?: number
 }
 
