@@ -3,7 +3,14 @@
 All notable changes to `@zoowork-ai/sdk` (formerly `@zooclaw-agents/sdk`). Dates are the
 day the behaviour was verified, not the day it was written.
 
-## Unreleased
+## 0.21.0 — 2026-12-03
+
+- Add Project Key Apps resources for app management, version listing and publication, comment
+  threads, preview and viewer sessions, and app data operations.
+- Align event pagination, SSE framing and webhook helpers with the public API. Custom-tool
+  results accept both naming styles and send `is_error` and `resolved_by` on the wire.
+- Vault Session requests need explicit isolation and a nonblank idempotency key. The SDK now
+  checks these existing requirements before sending the request.
 
 - Deprecate the channel methods: `listChannels`, `addChannel`, `updateChannel`, `removeChannel`,
   `startChannelSetup`, `pollChannelSetup`, `cancelChannelSetup`, `waitForChannelSetup`, and the
