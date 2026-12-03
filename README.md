@@ -350,7 +350,7 @@ the resolution was accepted; a returned `status: 'pending'` is not completed exe
 
 Platform uses its managed Environment. Root Environment administration returns `404 service_api.not_found` for Project keys. An exported method does not expand a key's permissions.
 
-Channels connect WeChat, WeCom, Feishu, Slack or DingTalk to an Agent. Each Agent has one connection per platform: omit `account` or pass `'default'`. Use `startChannelSetup` + `waitForChannelSetup` for the QR platforms (`feishu`, `wecom`, `weixin`) and `addChannel` with app credentials for the others.
+Channels (`listChannels`, `addChannel`, `startChannelSetup` and the other channel methods) are deprecated. With a channel, chat messages reach the Agent without passing through your backend, so your application cannot check the sender, choose the Session's isolation, attach a Vault, or run custom tools for that conversation. To let people talk to an Agent in WeChat, WeCom, Feishu, Slack or DingTalk, connect the chat platform from your backend and create Sessions there; see [Sessions from a chat platform](https://zoowork.ai/docs/en/build/sessions#chat-platforms). Existing connections keep working, and the methods remain callable.
 
 ## Artifacts and the system prompt
 

@@ -1998,7 +1998,14 @@ export interface ZooworkClient extends DeveloperApi, VaultApi {
   putAgentSkill(agentId: string, skillId: string, opts?: { enabled?: boolean; versionPin?: number | null }): Promise<{ config_version?: number; warnings?: string[] }>
   deleteAgentSkill(agentId: string, skillId: string): Promise<void>
 
-  // ── channels ──
+  // ── channels (deprecated) ──
+  //
+  // Deprecated. With a channel, chat messages reach the Agent without passing through your
+  // backend, so the application cannot check the sender, choose the Session's isolation, attach a
+  // Vault, or run its own custom tools for that conversation. Connect the chat platform from your
+  // backend and create ordinary Sessions there instead:
+  // https://zoowork.ai/docs/en/build/sessions#chat-platforms.
+  // Existing connections keep working; the methods below are unchanged.
   //
   // Bind chat platforms to an API-created agent, so the same agent that answers your
   // `/sessions` calls also answers people in a chat app. Two paths in: the QR flow
@@ -2025,6 +2032,9 @@ export interface ZooworkClient extends DeveloperApi, VaultApi {
    *
    * Lists the platforms in {@link ChannelPlatform}. The deployment's own internal channels are
    * filtered out server-side and never appear here.
+   *
+   * @deprecated Channels are deprecated. Connect the chat platform from your backend and create
+   * Sessions there; see https://zoowork.ai/docs/en/build/sessions#chat-platforms.
    */
   listChannels(agentId: string): Promise<AgentChannel[]>
   /**
@@ -2045,6 +2055,9 @@ export interface ZooworkClient extends DeveloperApi, VaultApi {
    * `status: 'configured'`, and only turned `health: 'unhealthy'` / `status: 'error'` moments
    * later (staging-verified 2026-08-25). Read the verdict from `health`/`status` on a follow-up
    * {@link listChannels}; treating the 201 as success ships a silently broken binding.
+   *
+   * @deprecated Channels are deprecated. Connect the chat platform from your backend and create
+   * Sessions there; see https://zoowork.ai/docs/en/build/sessions#chat-platforms.
    */
   addChannel(agentId: string, input: AddChannelInput): Promise<AgentChannel>
   /**
@@ -2056,6 +2069,9 @@ export interface ZooworkClient extends DeveloperApi, VaultApi {
    * `enabled: false` is not just a flag: it was observed moving `status` to `'disabled'` and
    * resetting `health` to `'unknown'`. Updating a platform with no binding answers
    * `404 channel.not_found`.
+   *
+   * @deprecated Channels are deprecated. Connect the chat platform from your backend and create
+   * Sessions there; see https://zoowork.ai/docs/en/build/sessions#chat-platforms.
    */
   updateChannel(agentId: string, platform: string, input?: UpdateChannelInput): Promise<AgentChannel>
   /**
@@ -2063,6 +2079,9 @@ export interface ZooworkClient extends DeveloperApi, VaultApi {
    *
    * Idempotent, unlike {@link updateChannel}: removing a binding that is not there answers
    * `200 { ok: true }` rather than `404 channel.not_found`.
+   *
+   * @deprecated Channels are deprecated. Connect the chat platform from your backend and create
+   * Sessions there; see https://zoowork.ai/docs/en/build/sessions#chat-platforms.
    */
   removeChannel(agentId: string, platform: string, opts?: { account?: string }): Promise<void>
   /**
@@ -2083,15 +2102,26 @@ export interface ZooworkClient extends DeveloperApi, VaultApi {
    * connection when the new scan completes. On Feishu, approving the scan registers a NEW app in
    * that workspace. The binding is written by the poll that observes the confirmation, so keep
    * polling while the person scans.
+   *
+   * @deprecated Channels are deprecated. Connect the chat platform from your backend and create
+   * Sessions there; see https://zoowork.ai/docs/en/build/sessions#chat-platforms.
    */
   startChannelSetup(agentId: string, platform: GuidedSetupPlatform, input?: ChannelSetupInput): Promise<ChannelSetupSession>
   /**
    * One poll of a setup session. `status: 'pending'` means keep going; a cancelled session
    * answers `404 channel.{platform}_session_not_found` rather than a terminal status, so a
    * hand-rolled loop must treat that 404 as an end condition, not as a transport error.
+   *
+   * @deprecated Channels are deprecated. Connect the chat platform from your backend and create
+   * Sessions there; see https://zoowork.ai/docs/en/build/sessions#chat-platforms.
    */
   pollChannelSetup(agentId: string, platform: GuidedSetupPlatform, sessionId: string): Promise<ChannelPollResult>
-  /** Abandon a setup session. Afterwards polling it answers `404 channel.{platform}_session_not_found`. */
+  /**
+   * Abandon a setup session. Afterwards polling it answers `404 channel.{platform}_session_not_found`.
+   *
+   * @deprecated Channels are deprecated. Connect the chat platform from your backend and create
+   * Sessions there; see https://zoowork.ai/docs/en/build/sessions#chat-platforms.
+   */
   cancelChannelSetup(agentId: string, platform: GuidedSetupPlatform, sessionId: string): Promise<void>
   /**
    * Poll a setup session until it leaves `pending`, then hand back that terminal poll.
@@ -2112,6 +2142,9 @@ export interface ZooworkClient extends DeveloperApi, VaultApi {
    * `type: 'aborted'` — both synthesized locally, and every in-flight poll is bounded the way
    * {@link waitUntilRunning} bounds its polls. `onPoll` fires after every poll, terminal one
    * included, for progress UI.
+   *
+   * @deprecated Channels are deprecated. Connect the chat platform from your backend and create
+   * Sessions there; see https://zoowork.ai/docs/en/build/sessions#chat-platforms.
    */
   waitForChannelSetup(
     agentId: string,
@@ -2119,13 +2152,33 @@ export interface ZooworkClient extends DeveloperApi, VaultApi {
     sessionId: string,
     opts?: { timeoutMs?: number; signal?: AbortSignal; onPoll?: (poll: ChannelPollResult) => void },
   ): Promise<ChannelPollResult>
-  /** Feishu-only spelling of {@link startChannelSetup}, kept for callers written against 0.3.x–0.4.x. */
+  /**
+   * Feishu-only spelling of {@link startChannelSetup}, kept for callers written against 0.3.x–0.4.x.
+   *
+   * @deprecated Channels are deprecated. Connect the chat platform from your backend and create
+   * Sessions there; see https://zoowork.ai/docs/en/build/sessions#chat-platforms.
+   */
   startFeishuSetup(agentId: string, input?: ChannelSetupInput): Promise<FeishuSetupSession>
-  /** Feishu-only spelling of {@link pollChannelSetup}. */
+  /**
+   * Feishu-only spelling of {@link pollChannelSetup}.
+   *
+   * @deprecated Channels are deprecated. Connect the chat platform from your backend and create
+   * Sessions there; see https://zoowork.ai/docs/en/build/sessions#chat-platforms.
+   */
   pollFeishuSetup(agentId: string, sessionId: string): Promise<ChannelPollResult>
-  /** Feishu-only spelling of {@link cancelChannelSetup}. */
+  /**
+   * Feishu-only spelling of {@link cancelChannelSetup}.
+   *
+   * @deprecated Channels are deprecated. Connect the chat platform from your backend and create
+   * Sessions there; see https://zoowork.ai/docs/en/build/sessions#chat-platforms.
+   */
   cancelFeishuSetup(agentId: string, sessionId: string): Promise<void>
-  /** Feishu-only spelling of {@link waitForChannelSetup}. */
+  /**
+   * Feishu-only spelling of {@link waitForChannelSetup}.
+   *
+   * @deprecated Channels are deprecated. Connect the chat platform from your backend and create
+   * Sessions there; see https://zoowork.ai/docs/en/build/sessions#chat-platforms.
+   */
   waitForFeishuSetup(
     agentId: string,
     sessionId: string,

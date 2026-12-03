@@ -3,6 +3,18 @@
 All notable changes to `@zoowork-ai/sdk` (formerly `@zooclaw-agents/sdk`). Dates are the
 day the behaviour was verified, not the day it was written.
 
+## Unreleased
+
+- Deprecate the channel methods: `listChannels`, `addChannel`, `updateChannel`, `removeChannel`,
+  `startChannelSetup`, `pollChannelSetup`, `cancelChannelSetup`, `waitForChannelSetup`, and the
+  Feishu-only `startFeishuSetup`, `pollFeishuSetup`, `cancelFeishuSetup` and `waitForFeishuSetup`.
+  With a channel, chat messages reach the Agent without passing through the application's
+  backend, so the application cannot check the sender, choose the Session's isolation, attach a
+  Vault, or run its own custom tools. Connect the chat platform from your backend and create
+  Sessions there instead; see
+  [Sessions from a chat platform](https://zoowork.ai/docs/en/build/sessions#chat-platforms).
+  The API and the methods are unchanged, and existing connections keep working.
+
 ## 0.20.0 — 2026-11-26
 
 - Share a Platform Build Agent with `publishBuild`, `createShareLink`, `listShareLinks`,
