@@ -9,6 +9,10 @@ day the behaviour was verified, not the day it was written.
   `getConversationAttachmentUrl` for files the Agent delivered to a Session. Read and stream
   automatically use the content route on `409 attachment_stream_required`. Run output artifacts
   expose the optional `conversation_attachment_id`.
+- Webhooks: document the `billing_rejected` value of `run.finished` `terminal_outcome` (the run was
+  refused because the account has no credits left or no active subscription; earlier runs report
+  `policy_denied`), and add the optional `pause_reason` field on `schedule.paused`, set when the
+  platform pauses a schedule after such a run. Types only; no behaviour change in the SDK.
 
 ## 0.21.0 — 2026-12-03
 
