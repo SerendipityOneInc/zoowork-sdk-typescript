@@ -2480,13 +2480,15 @@ export interface ZooworkClient extends DeveloperApi, VaultApi {
   deleteArtifact(agentId: string, artifactId: string): Promise<ArtifactRecord>
 
   // ── conversation attachments ──
-  //
-  // `attachmentId` is the `attachment.created` event `id` followed by `:0`, or the
-  // `conversation_attachment_id` of a `getRunOutput` artifact.
 
   /**
-   * Read an authorized conversation attachment. The SDK uses the short-lived URL when
-   * available and reads from the API on `409 attachment_stream_required`.
+   * Read an authorized conversation attachment. The SDK uses the download URL when available
+   * and reads from the API on `409 attachment_stream_required`.
+   *
+   * Pass `conversation_attachment_id` from `getRunOutput`. If it is absent, use the Artifact
+   * library for an `art_…` ID. Use an event-derived ID (`attachment.created` ID plus `:0`) only
+   * for attachments visible to the receiving Session. Events with a delivery intent of
+   * `session_result` or `none` are unavailable through the attachment routes.
    */
   readConversationAttachment(agentId: string, sessionId: string, attachmentId: string): Promise<Uint8Array>
   /**
@@ -2499,12 +2501,12 @@ export interface ZooworkClient extends DeveloperApi, VaultApi {
     attachmentId: string,
   ): Promise<ReadableStream<Uint8Array>>
   /**
-   * Mint a short-lived download URL for one conversation attachment, for example to hand to a
-   * browser. The URL is a bearer credential: fetch it without the API key, and do not log it.
+   * Get a download URL for one conversation attachment. Anyone holding the valid URL can
+   * read the file. Fetch it without the API key and keep it out of logs.
    * There is no URL for a Session created with `isolation: "session"`, or for a file delivered
    * only to its Session: this throws a 409 `ZooworkError` with `type`
    * `attachment_stream_required`. Use `readConversationAttachment` or
-   * `streamConversationAttachment` there.
+   * `streamConversationAttachment` there. See `readConversationAttachment` for selecting the ID.
    */
   getConversationAttachmentUrl(
     agentId: string,

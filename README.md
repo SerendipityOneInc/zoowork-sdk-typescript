@@ -376,25 +376,44 @@ and answers the new pin plus the version bump it cost.
 ## Files the Agent delivered to a Session
 
 The Agent delivers files with `deliver_files` (`artifact_publish` for the Artifact library on
-legacy deployments). Files attached to a Session appear as `attachment.created` events. Pass the
-event `id` followed by `:0`, or the `conversation_attachment_id` from `getRunOutput`, to the
-conversation attachment methods. Use the conversation attachment ID when `artifact_id` is null
-for a Session-only file or a file forwarded from another Agent.
+legacy deployments). Read the run output with `getRunOutput`. Use `conversation_attachment_id` for
+Session-only files and files forwarded from another Agent. If that field is absent and the file
+has an `art_…` ID in `artifact_id`, use the Artifact library. A run output page can include entries
+with neither ID.
 
 ```ts
-const events = await zc.listAllEvents(agentId, sessionId, { types: ['attachment.created'] })
-for (const event of events) {
-  if (!event.id) continue
-  const bytes = await zc.readConversationAttachment(agentId, sessionId, `${event.id}:0`)
-  // Process the file bytes.
+const output = await zc.getRunOutput(agentId, sessionId, runId)
+for (const { artifacts } of output.items) {
+  for (const file of artifacts) {
+    let bytes: Uint8Array
+    if (file.conversation_attachment_id) {
+      bytes = await zc.readConversationAttachment(agentId, sessionId, file.conversation_attachment_id)
+    } else if (file.artifact_id) {
+      const { url } = await zc.downloadArtifact(agentId, file.artifact_id)
+      if (!url) throw new Error('Missing Artifact download URL')
+      const response = await fetch(url)
+      if (!response.ok) throw new Error(`Artifact download failed (${response.status})`)
+      bytes = new Uint8Array(await response.arrayBuffer())
+    } else {
+      continue
+    }
+    // Process the file bytes.
+  }
 }
 ```
+
+If you start from events, use an `attachment.created` event ID followed by `:0` only for an
+event-derived attachment visible to the receiving Session. The event list can include
+`deliveryIntent: "session_result"` or `"none"` entries that the conversation attachment routes
+cannot read. For ordinary shared files that were not forwarded, the timeline normally carries an
+`art_…` ID. Read those files through the Artifact library.
 
 `readConversationAttachment` reads the bytes and `streamConversationAttachment` returns a
 `ReadableStream`. Both try the download URL first and fetch it without the API key. If the
 server responds with `409 attachment_stream_required`, they read the bytes through the API.
-`getConversationAttachmentUrl` returns the download metadata with a short-lived `url` and
-throws a `ZooworkError` with that status and type when the attachment requires streaming.
+`getConversationAttachmentUrl` returns download metadata with a bearer URL. Anyone holding the
+valid URL can read the file. The method throws a `ZooworkError` with that status and type when
+the attachment requires streaming.
 
 ## Receiving webhooks
 
