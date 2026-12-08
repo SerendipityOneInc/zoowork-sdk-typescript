@@ -94,7 +94,10 @@ export interface BalanceResult extends ApiObject {
     currency: 'usd';
 }
 export interface RunOutputArtifact extends ApiObject {
+    /** File-library ID. Null for Session-only files or files forwarded from another Agent; use conversation_attachment_id. */
     artifact_id: string | null;
+    /** When present, use this ID with the conversation attachment methods. */
+    conversation_attachment_id?: string;
     name: string;
     content_type: string;
     size: number;

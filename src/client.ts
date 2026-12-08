@@ -1648,10 +1648,9 @@ export interface CustomToolCallRecord {
 export type ArtifactStatus = 'pending' | 'ready' | 'failed' | 'deleted' | string
 
 /**
- * One published artifact — an immutable snapshot of a `/workspace` file, created by the
- * agent's OWN in-loop `artifact_publish` tool during a turn. There is no API for publishing
- * from outside the loop; this surface lists, reads, re-resolves and deletes what the agent
- * published. Publishing is a COPY: the source file stays in the workspace.
+ * A file in the Agent's Artifact library, delivered during a turn with `deliver_files`
+ * (`artifact_publish` on legacy deployments). A file delivered from `/workspace` is a copy.
+ * The source file stays in the workspace.
  *
  * `url` is a revocable bearer capability — treat it like a secret, and expect its lifetime to
  * be deployment policy (staging hands out 24-hour presigned GETs).
@@ -1682,6 +1681,12 @@ export interface ArtifactPage {
   artifacts: ArtifactRecord[]
   page?: number
   has_more?: boolean
+  [k: string]: unknown
+}
+
+/** `getConversationAttachmentUrl` result. The URL is a bearer credential for one file. */
+export interface ConversationAttachmentUrl {
+  url: string
   [k: string]: unknown
 }
 
@@ -2452,10 +2457,9 @@ export interface ZooworkClient extends DeveloperApi, VaultApi {
   // (`getAgent().ownership`) and caches them per agent for the client's lifetime, so the first
   // artifact call on an agent costs one extra GET. Staging-verified 2026-08-14.
   /**
-   * Artifacts this agent published, one page per call — but unlike `listEvents`, the page SAYS
-   * when it truncated: read `has_more`. `limit` defaults to 50, capped at 100; filter by
-   * `sessionId`, `sourcePath`, or `createdBefore` (ISO timestamp). Empty list staging-verified
-   * 2026-08-14; a populated one needs a turn that called `artifact_publish`.
+   * Files the Agent added to its Artifact library with `deliver_files` (`artifact_publish`
+   * on legacy deployments). Read `has_more` for pagination. `limit` defaults to 50, capped at
+   * 100. Filter by `sessionId`, `sourcePath`, or `createdBefore` (ISO timestamp).
    */
   listArtifacts(
     agentId: string,
@@ -2474,6 +2478,41 @@ export interface ZooworkClient extends DeveloperApi, VaultApi {
    * against staging — doing so needs an artifact a real turn published first.
    */
   deleteArtifact(agentId: string, artifactId: string): Promise<ArtifactRecord>
+
+  // ── conversation attachments ──
+
+  /**
+   * Read an authorized conversation attachment. The SDK uses the download URL when available
+   * and reads from the API on `409 attachment_stream_required`.
+   *
+   * Pass `conversation_attachment_id` from `getRunOutput`. If it is absent, use the Artifact
+   * library for an `art_…` ID. Use an event-derived ID (`attachment.created` ID plus `:0`) only
+   * for attachments visible to the receiving Session. Events with a delivery intent of
+   * `session_result` or `none` are unavailable through the attachment routes.
+   */
+  readConversationAttachment(agentId: string, sessionId: string, attachmentId: string): Promise<Uint8Array>
+  /**
+   * Like `readConversationAttachment`, but returns the response body as a stream, so a large
+   * file does not have to fit in memory. Consume or cancel the stream.
+   */
+  streamConversationAttachment(
+    agentId: string,
+    sessionId: string,
+    attachmentId: string,
+  ): Promise<ReadableStream<Uint8Array>>
+  /**
+   * Get a download URL for one conversation attachment. Anyone holding the valid URL can
+   * read the file. Fetch it without the API key and keep it out of logs.
+   * There is no URL for a Session created with `isolation: "session"`, or for a file delivered
+   * only to its Session: this throws a 409 `ZooworkError` with `type`
+   * `attachment_stream_required`. Use `readConversationAttachment` or
+   * `streamConversationAttachment` there. See `readConversationAttachment` for selecting the ID.
+   */
+  getConversationAttachmentUrl(
+    agentId: string,
+    sessionId: string,
+    attachmentId: string,
+  ): Promise<ConversationAttachmentUrl>
 
   // ── automation: schedules, wake ──
   listSchedules(agentId: string): Promise<ScheduleRecord[]>
@@ -2777,6 +2816,46 @@ export function createZooworkClient(cfg: ZooworkConfig = {}): ZooworkClient {
     const res = await doFetch(`${base}${path}`, { headers: { Authorization: `Bearer ${bearer}` } })
     if (!res.ok) throw httpError(res, await res.text())
     return new Uint8Array(await res.arrayBuffer())
+  }
+
+  /** The body of a successful response; a failed one becomes the usual `ZooworkError`. */
+  const responseBody = async (res: Response): Promise<ReadableStream<Uint8Array>> => {
+    if (!res.ok) throw httpError(res, await res.text())
+    return res.body ?? new ReadableStream({ start: controller => controller.close() })
+  }
+
+  const attachmentPath = (agentId: string, sessionId: string, attachmentId: string): string =>
+    `${agents(agentId)}/conversations/${encodeURIComponent(sessionId)}/attachments/${encodeURIComponent(attachmentId)}`
+
+  const conversationAttachmentUrl = async (
+    agentId: string,
+    sessionId: string,
+    attachmentId: string,
+  ): Promise<ConversationAttachmentUrl> => {
+    const data = await json<ConversationAttachmentUrl>(`${attachmentPath(agentId, sessionId, attachmentId)}/download`)
+    if (typeof data?.url !== 'string' || !data.url) {
+      throw new ZooworkError(502, 'attachment download response carries no url', 'attachment_url_missing')
+    }
+    return data
+  }
+
+  const streamConversationAttachment = async (
+    agentId: string,
+    sessionId: string,
+    attachmentId: string,
+  ): Promise<ReadableStream<Uint8Array>> => {
+    let url: string
+    try {
+      url = (await conversationAttachmentUrl(agentId, sessionId, attachmentId)).url
+    } catch (error) {
+      if (!(error instanceof ZooworkError && error.status === 409 && error.type === 'attachment_stream_required')) {
+        throw error
+      }
+      const path = `${attachmentPath(agentId, sessionId, attachmentId)}/content`
+      return responseBody(await doFetch(`${base}${path}`, { headers: { Authorization: `Bearer ${bearer}` } }))
+    }
+    // The signed URL carries its own authorization. Keep the API key on the API requests.
+    return responseBody(await doFetch(url))
   }
 
   const exec = (agentId: string, args: string[]): Promise<ExecResult> =>
@@ -3409,6 +3488,11 @@ export function createZooworkClient(cfg: ZooworkConfig = {}): ZooworkClient {
         method: 'DELETE',
       })
     },
+
+    readConversationAttachment: async (agentId, sessionId, attachmentId) =>
+      new Uint8Array(await new Response(await streamConversationAttachment(agentId, sessionId, attachmentId)).arrayBuffer()),
+    streamConversationAttachment,
+    getConversationAttachmentUrl: conversationAttachmentUrl,
 
     listSchedules: async (agentId) => {
       const data = await json<{ schedules?: ScheduleRecord[] }>(schedules(agentId))

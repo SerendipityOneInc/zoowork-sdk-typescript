@@ -994,8 +994,8 @@ try {
     record(
       'listArtifacts',
       Array.isArray(page.artifacts) ? 'WORKS' : 'BROKEN',
-      `${page.artifacts.length} artifact(s), page=${page.page} has_more=${page.has_more} — empty until a turn calls ` +
-        'artifact_publish; the SDK derived owner_uid/org_id from the projection (the gateway does not inject them here)',
+      `${page.artifacts.length} artifact(s), page=${page.page} has_more=${page.has_more} — empty until a turn adds a library file with ` +
+        'deliver_files (artifact_publish on legacy deployments); the SDK derived owner_uid/org_id from the projection',
       page,
     )
     // The selector rule, on disk: the same route bare is a 400.

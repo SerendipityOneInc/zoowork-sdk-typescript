@@ -3,6 +3,13 @@
 All notable changes to `@zoowork-ai/sdk` (formerly `@zooclaw-agents/sdk`). Dates are the
 day the behaviour was verified, not the day it was written.
 
+## Unreleased
+
+- Add `readConversationAttachment`, `streamConversationAttachment` and
+  `getConversationAttachmentUrl` for files the Agent delivered to a Session. Read and stream
+  automatically use the content route on `409 attachment_stream_required`. Run output artifacts
+  expose the optional `conversation_attachment_id`.
+
 ## 0.21.0 — 2026-12-03
 
 - Add Project Key Apps resources for app management, version listing and publication, comment
@@ -667,8 +674,8 @@ through the `/service/v1` gateway on 2026-08-14 and is pinned by re-recorded fix
   gateway blocked until fix #3387 landed the same day this shipped — on older gateway
   deployments this one method answers a gateway 404.
 - **`listArtifacts` / `getArtifact` / `downloadArtifact` / `deleteArtifact`** — the control
-  plane over what the agent's own in-loop `artifact_publish` tool produced (publishing from
-  outside the loop still does not exist). These routes demand `owner_uid`+`org_id` selectors
+  plane over files the Agent added to its Artifact library during a turn.
+  These routes demand `owner_uid`+`org_id` selectors
   and the gateway does not inject them, so the SDK derives both from the agent's own projection
   and caches them per agent — the first artifact call costs one extra GET. `listArtifacts`
   returns the page VERBATIM (`{artifacts, page, has_more}`): unlike `listEvents`, this list

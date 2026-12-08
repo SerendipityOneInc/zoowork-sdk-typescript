@@ -361,12 +361,10 @@ const { url } = await zc.downloadArtifact(agent.agent_id, artifacts[0].artifact_
 const { declaration, effective } = await zc.getSystemPrompt(agent.agent_id)
 ```
 
-Artifacts are published by the agent's own `artifact_publish` tool during a turn — there is no
-API for publishing from outside the loop. This surface lists what the agent published,
-re-resolves an access URL (`downloadArtifact` mints a fresh one; the URL is a revocable bearer
-capability, so treat it like a secret), and deletes. These routes demand `owner_uid`/`org_id`
-selectors; the SDK derives both from the agent's own projection and caches them, at the cost of
-one extra GET on first use.
+The Agent adds files to its Artifact library during a turn with `deliver_files`
+(`artifact_publish` on legacy deployments). The Artifact API lists and deletes library files.
+`downloadArtifact` mints a fresh URL. Treat it as a revocable bearer credential. The SDK derives
+and caches the required `owner_uid` and `org_id` selectors with one extra GET on first use.
 
 `getSystemPrompt` answers the pinned template version and the rendered result;
 `previewSystemPrompt` assembles the exact prompt for a given set of runtime facts without
@@ -374,6 +372,48 @@ touching any session. The pin is set at create time and never follows a later pl
 activation on its own — moving it is one explicit call, `upgradeSystemPrompt`, which takes
 the agent's current `config_version` as a CAS (`409 config_version_changed` on a stale one)
 and answers the new pin plus the version bump it cost.
+
+## Files the Agent delivered to a Session
+
+The Agent delivers files with `deliver_files` (`artifact_publish` for the Artifact library on
+legacy deployments). Read the run output with `getRunOutput`. Use `conversation_attachment_id` for
+Session-only files and files forwarded from another Agent. If that field is absent and the file
+has an `art_…` ID in `artifact_id`, use the Artifact library. A run output page can include entries
+with neither ID.
+
+```ts
+const output = await zc.getRunOutput(agentId, sessionId, runId)
+for (const { artifacts } of output.items) {
+  for (const file of artifacts) {
+    let bytes: Uint8Array
+    if (file.conversation_attachment_id) {
+      bytes = await zc.readConversationAttachment(agentId, sessionId, file.conversation_attachment_id)
+    } else if (file.artifact_id) {
+      const { url } = await zc.downloadArtifact(agentId, file.artifact_id)
+      if (!url) throw new Error('Missing Artifact download URL')
+      const response = await fetch(url)
+      if (!response.ok) throw new Error(`Artifact download failed (${response.status})`)
+      bytes = new Uint8Array(await response.arrayBuffer())
+    } else {
+      continue
+    }
+    // Process the file bytes.
+  }
+}
+```
+
+If you start from events, use an `attachment.created` event ID followed by `:0` only for an
+event-derived attachment visible to the receiving Session. The event list can include
+`deliveryIntent: "session_result"` or `"none"` entries that the conversation attachment routes
+cannot read. For ordinary shared files that were not forwarded, the timeline normally carries an
+`art_…` ID. Read those files through the Artifact library.
+
+`readConversationAttachment` reads the bytes and `streamConversationAttachment` returns a
+`ReadableStream`. Both try the download URL first and fetch it without the API key. If the
+server responds with `409 attachment_stream_required`, they read the bytes through the API.
+`getConversationAttachmentUrl` returns download metadata with a bearer URL. Anyone holding the
+valid URL can read the file. The method throws a `ZooworkError` with that status and type when
+the attachment requires streaming.
 
 ## Receiving webhooks
 
