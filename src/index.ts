@@ -134,6 +134,7 @@ export {
   type CustomToolCallStatus,
   type CustomToolCallRecord,
   type ArtifactPage,
+  type ConversationAttachmentUrl,
   type ArtifactRecord,
   type ArtifactStatus,
   type OutcomeConfig,
