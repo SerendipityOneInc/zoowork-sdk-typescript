@@ -3,6 +3,14 @@
 All notable changes to `@zoowork-ai/sdk` (formerly `@zooclaw-agents/sdk`). Dates are the
 day the behaviour was verified, not the day it was written.
 
+## Unreleased
+
+- Add `readConversationAttachment`, `streamConversationAttachment` and
+  `getConversationAttachmentUrl` for files the Agent delivered to a Session. The read and stream
+  methods work for every attachment: where the server returns no download URL (a Session created
+  with `isolation: "session"`, or a file delivered only to its Session), they read the file
+  through the API.
+
 ## 0.21.0 — 2026-12-03
 
 - Add Project Key Apps resources for app management, version listing and publication, comment

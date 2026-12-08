@@ -375,6 +375,34 @@ activation on its own — moving it is one explicit call, `upgradeSystemPrompt`,
 the agent's current `config_version` as a CAS (`409 config_version_changed` on a stale one)
 and answers the new pin plus the version bump it cost.
 
+## Files the Agent delivered to a Session
+
+Files the Agent sends with `deliver_files`, and generated images, audio and video, appear as
+`attachment.created` events. Read one with the event `id` followed by `:0`, or with the
+`conversation_attachment_id` of a `getRunOutput` artifact:
+
+```ts
+import { writeFile } from 'node:fs/promises'
+import { basename } from 'node:path'
+
+const events = await zc.listAllEvents(agentId, sessionId, { types: ['attachment.created'] })
+for (const ev of events) {
+  if (!ev.id) continue
+  const data = await zc.readConversationAttachment(agentId, sessionId, `${ev.id}:0`)
+  // fileName comes from the Agent: keep only its last path segment.
+  await writeFile(basename(String(ev.payload.fileName)), data)
+}
+```
+
+`readConversationAttachment` works for every attachment. It downloads through a short-lived
+URL, without sending your API key to the storage host. A Session created with
+`isolation: "session"`, or a file delivered only to its Session, has no URL, so the SDK reads the
+file through the API instead.
+`streamConversationAttachment` returns the same file as a `ReadableStream` for large files.
+`getConversationAttachmentUrl` returns only the URL, for example to hand to a browser. The URL
+is a bearer credential. Where there is no URL, it throws a 409 `ZooworkError` with `type`
+`attachment_stream_required`.
+
 ## Receiving webhooks
 
 Verification needs the **raw request bytes**. `express.json()` and most framework body parsers
