@@ -361,12 +361,10 @@ const { url } = await zc.downloadArtifact(agent.agent_id, artifacts[0].artifact_
 const { declaration, effective } = await zc.getSystemPrompt(agent.agent_id)
 ```
 
-Artifacts are published by the agent's own `artifact_publish` tool during a turn — there is no
-API for publishing from outside the loop. This surface lists what the agent published,
-re-resolves an access URL (`downloadArtifact` mints a fresh one; the URL is a revocable bearer
-capability, so treat it like a secret), and deletes. These routes demand `owner_uid`/`org_id`
-selectors; the SDK derives both from the agent's own projection and caches them, at the cost of
-one extra GET on first use.
+The Agent adds files to its Artifact library during a turn with `deliver_files`
+(`artifact_publish` on legacy deployments). The Artifact API lists and deletes library files.
+`downloadArtifact` mints a fresh URL. Treat it as a revocable bearer credential. The SDK derives
+and caches the required `owner_uid` and `org_id` selectors with one extra GET on first use.
 
 `getSystemPrompt` answers the pinned template version and the rendered result;
 `previewSystemPrompt` assembles the exact prompt for a given set of runtime facts without
@@ -377,31 +375,26 @@ and answers the new pin plus the version bump it cost.
 
 ## Files the Agent delivered to a Session
 
-Files the Agent sends with `deliver_files`, and generated images, audio and video, appear as
-`attachment.created` events. Read one with the event `id` followed by `:0`, or with the
-`conversation_attachment_id` of a `getRunOutput` artifact:
+The Agent delivers files with `deliver_files` (`artifact_publish` for the Artifact library on
+legacy deployments). Files attached to a Session appear as `attachment.created` events. Pass the
+event `id` followed by `:0`, or the `conversation_attachment_id` from `getRunOutput`, to the
+conversation attachment methods. Use the conversation attachment ID when `artifact_id` is null
+for a Session-only file or a file forwarded from another Agent.
 
 ```ts
-import { writeFile } from 'node:fs/promises'
-import { basename } from 'node:path'
-
 const events = await zc.listAllEvents(agentId, sessionId, { types: ['attachment.created'] })
-for (const ev of events) {
-  if (!ev.id) continue
-  const data = await zc.readConversationAttachment(agentId, sessionId, `${ev.id}:0`)
-  // fileName comes from the Agent: keep only its last path segment.
-  await writeFile(basename(String(ev.payload.fileName)), data)
+for (const event of events) {
+  if (!event.id) continue
+  const bytes = await zc.readConversationAttachment(agentId, sessionId, `${event.id}:0`)
+  // Process the file bytes.
 }
 ```
 
-`readConversationAttachment` works for every attachment. It downloads through a short-lived
-URL, without sending your API key to the storage host. A Session created with
-`isolation: "session"`, or a file delivered only to its Session, has no URL, so the SDK reads the
-file through the API instead.
-`streamConversationAttachment` returns the same file as a `ReadableStream` for large files.
-`getConversationAttachmentUrl` returns only the URL, for example to hand to a browser. The URL
-is a bearer credential. Where there is no URL, it throws a 409 `ZooworkError` with `type`
-`attachment_stream_required`.
+`readConversationAttachment` reads the bytes and `streamConversationAttachment` returns a
+`ReadableStream`. Both try the download URL first and fetch it without the API key. If the
+server responds with `409 attachment_stream_required`, they read the bytes through the API.
+`getConversationAttachmentUrl` returns the download metadata with a short-lived `url` and
+throws a `ZooworkError` with that status and type when the attachment requires streaming.
 
 ## Receiving webhooks
 

@@ -1,5 +1,5 @@
 /** SYNTHETIC offline responses; no live recording, real key, or network request. */
-import { expect, test } from 'vitest'
+import { expect, expectTypeOf, test } from 'vitest'
 import { createZooworkClient, ZooworkError } from './index.js'
 
 const BASE = 'https://sdk-contract.test/service/v1'
@@ -70,7 +70,7 @@ test('other download errors are not retried through the content route', async ()
     const { client, calls } = harness({ [`${ROUTE}/download`]: reply })
     const error = await client.readConversationAttachment('agent-1', 'session-1', 'event-1:0').catch((e: unknown) => e)
     expect(error).toBeInstanceOf(ZooworkError)
-    expect(error).toMatchObject({ status: reply.status, type: reply.json.error.type })
+    expect(error).toMatchObject({ status: reply.status, type: reply.json.error.type, message: reply.json.error.message })
     expect(calls).toHaveLength(1)
   }
 })
@@ -103,4 +103,38 @@ test('getConversationAttachmentUrl returns the response and keeps the isolation 
   await expect(missing.client.getConversationAttachmentUrl('agent-1', 'session-1', 'event-1:0')).rejects.toMatchObject({
     type: 'attachment_url_missing',
   })
+})
+
+
+test('encodes each identifier on the download and content routes', async () => {
+  const route = `${BASE}/agents/agent%20%2B/conversations/session%20%2B/attachments/event%20%2B%3A0`
+  const { client, calls } = harness({
+    [`${route}/download`]: streamRequired,
+    [`${route}/content`]: { bytes: FILE },
+  })
+  expect(await client.readConversationAttachment('agent +', 'session +', 'event +:0')).toEqual(FILE)
+  expect(calls.map(call => call.url)).toEqual([`${route}/download`, `${route}/content`])
+})
+
+test('run output preserves nullable library IDs and optional conversation attachment IDs', async () => {
+  const file = { name: 'report.pdf', content_type: 'application/pdf', size: FILE.length }
+  const artifacts = [
+    { ...file, artifact_id: null, conversation_attachment_id: 'event-1:0', future_field: true },
+    { ...file, artifact_id: 'art_legacy' },
+  ]
+  const output = {
+    run: { run_id: 'run-1' },
+    items: [{ seq: 1, kind: 'attachment', source: 'tool', artifacts }],
+    has_more: false,
+    next_cursor: null,
+    output_complete: true,
+  }
+  const { client } = harness({
+    [`${BASE}/agents/agent-1/sessions/session-1/runs/run-1/output`]: { json: output },
+  })
+  const result = await client.getRunOutput('agent-1', 'session-1', 'run-1')
+  const attachment = result.items[0].artifacts[0]
+  expectTypeOf(attachment.conversation_attachment_id).toEqualTypeOf<string | undefined>()
+  expectTypeOf(attachment.artifact_id).toEqualTypeOf<string | null>()
+  expect(result).toEqual(output)
 })
