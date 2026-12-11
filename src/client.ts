@@ -447,6 +447,8 @@ export interface McpVaultAuth {
  * These failure/recovery details are source-reviewed, not deployment-verified here.
  */
 export interface McpServerDeclaration {
+  type?: never
+  server_id?: never
   /** Server slug. Appears in every tool name as `mcp__<name>__<tool>`. No underscores. */
   name: string
   /** Absolute URL of the MCP endpoint. Loopback, private ranges, cloud metadata and redirects are refused. */

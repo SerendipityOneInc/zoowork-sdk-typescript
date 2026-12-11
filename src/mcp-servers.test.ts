@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { createZooworkClient, type AgentResource, type RegisteredMcpReference } from './index.js'
+import { createZooworkClient, type AgentResource, type McpRegistrationUpdate, type RegisteredMcpReference } from './index.js'
 
 it('maps tenant registration operations, references and server errors to the public API', async () => {
   const requests: Array<{ url: URL; init: RequestInit | undefined }> = []
@@ -62,4 +62,25 @@ it('maps tenant registration operations, references and server errors to the pub
   expect(requests[5]!.init?.headers).toMatchObject({ 'Idempotency-Key': 'enable-1' })
   expect(JSON.parse(String(requests[0]!.init?.body))).toEqual(create)
   expect(JSON.parse(String(requests[9]!.init?.body)).resource.mcp).toEqual(resource.mcp)
+})
+
+it('keeps direct URL declarations and registered references mutually exclusive', () => {
+  const registered = { type: 'registered', server_id: 't-12345678' } satisfies RegisteredMcpReference
+  // @ts-expect-error Registered references cannot carry a direct URL, even in an Agent resource literal.
+  const mixed: AgentResource = { name: 'agent', mcp: [{ type: 'registered', server_id: 't-12345678', name: 'legacy', url: 'https://legacy.example/mcp' }] }
+  // @ts-expect-error A direct URL declaration cannot specify a registered server ID.
+  const directWithId: AgentResource = { name: 'agent', mcp: [{ name: 'legacy', url: 'https://legacy.example/mcp', server_id: registered.server_id }] }
+  const withTransport = { ...registered, transport: 'sse' }
+  // @ts-expect-error Registered references exclude direct URL fields on assigned values as well.
+  const registeredWithTransport: RegisteredMcpReference = withTransport
+  void [mixed, directWithId, registeredWithTransport]
+})
+
+it('requires a mutable field in a registration update', () => {
+  const clearDescription: McpRegistrationUpdate = { revision: 3, description: '' }
+  // @ts-expect-error A revision by itself does not change the registration.
+  const revisionOnly: McpRegistrationUpdate = { revision: 3 }
+  // @ts-expect-error A reason is audit metadata, not a mutable registration field.
+  const reasonOnly: McpRegistrationUpdate = { revision: 3, reason: 'maintenance' }
+  void [clearDescription, revisionOnly, reasonOnly]
 })

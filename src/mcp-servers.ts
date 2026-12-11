@@ -3,6 +3,13 @@ import type { McpToolPermission, McpToolPermissionOverride } from './client.js'
 export interface RegisteredMcpReference {
   type: 'registered'
   server_id: string
+  name?: never
+  url?: never
+  transport?: never
+  credential?: never
+  auth?: never
+  toolFilter?: never
+  context?: never
   exposure?: 'direct' | 'deferred'
   permission?: McpToolPermission
   tools?: Record<string, McpToolPermissionOverride>
@@ -22,8 +29,12 @@ export interface McpRegistrationCreate {
   reason?: string
 }
 
-export type McpRegistrationUpdate = Partial<McpRegistrationCreate> & { revision: number }
 export interface McpRegistrationAction { revision: number; reason?: string }
+
+type McpRegistrationChanges = Omit<McpRegistrationCreate, 'reason'>
+export type McpRegistrationUpdate = McpRegistrationAction & Partial<McpRegistrationChanges> & {
+  [Field in keyof McpRegistrationChanges]-?: Required<Pick<McpRegistrationChanges, Field>>
+}[keyof McpRegistrationChanges]
 
 export interface McpRegistration {
   server_id: string

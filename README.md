@@ -330,6 +330,7 @@ For tenant MCP registration, use `client.mcpServers` with a Project API key. Cre
 call `enable` with its revision, then poll `get` until the registration is active. Add
 `{ type: 'registered', server_id: id }` to the Agent's `resource.mcp` to use it.
 The registry is scoped to the key's project and requires rollout for that project.
+Raw tool names use 1–44 ASCII letters, digits, underscores, or hyphens.
 
 An MCP server declaration's `context` is opt-in and is not authentication: it passes runtime
 coordinates such as the Agent and Session IDs to the server. `permission` sets the server's default
