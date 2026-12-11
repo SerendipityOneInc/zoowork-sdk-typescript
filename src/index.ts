@@ -314,3 +314,9 @@ export type {
   WebhookBatchRedeliveryInput,
   DeveloperApi,
 } from './developer-api.js'
+
+export type {
+  McpRegistration, McpRegistrationAction, McpRegistrationAuditEvent, McpRegistrationCreate,
+  McpRegistrationPage, McpRegistrationPageOptions, McpRegistrationStatus, McpRegistrationToolInput,
+  McpRegistrationUpdate, McpServersApi, McpToolRefresh, RegisteredMcpReference,
+} from './mcp-servers.js'
