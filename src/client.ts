@@ -1,3 +1,4 @@
+import { createMcpServersApi, type McpServersApi, type RegisteredMcpReference } from './mcp-servers.js'
 /**
  * ZooWork Managed Agents SDK — core client. Developer Preview.
  *
@@ -605,9 +606,9 @@ export interface AgentResource {
   /**
    * Remote MCP servers. A server that needs a credential gets it from a Vault (beta): declare
    * `auth: { type: 'vault' }` and create each Session with `vault_ids`. See
-   * {@link McpServerDeclaration}.
+   * {@link McpServerDeclaration}. Use {@link RegisteredMcpReference} for a registered project server.
    */
-  mcp?: McpServerDeclaration[]
+  mcp?: (McpServerDeclaration | RegisteredMcpReference)[]
   /**
    * Tools executed by your application. At most 32. A model call emits
    * `agent.custom_tool_use`; return the result with `resolveCustomToolCall` or a
@@ -965,6 +966,7 @@ export interface AgentRecord {
   config_version?: number
   /** The agent's configuration (name/model/persona/labels/mcp/...). Absent from the create receipt. */
   declared?: Record<string, unknown>
+  registered_mcp_status?: Record<string, 'active' | 'inactive'>
   resolved_skills?: { skill_id: string; name?: string; version?: number | string; eligible?: boolean }[]
   /**
    * The Environment version this agent is actually pinned to. Audit-grade, but the
@@ -1903,6 +1905,7 @@ type NoVaultFields = { [K in Exclude<keyof SessionVaultFields, 'isolation'>]?: n
 
 export interface ZooworkClient extends DeveloperApi, VaultApi {
   readonly apps: AppsApi
+  readonly mcpServers: McpServersApi
   listModels(): Promise<ModelInfo[]>
 
   // ── agents ──
@@ -2936,6 +2939,7 @@ export function createZooworkClient(cfg: ZooworkConfig = {}): ZooworkClient {
 
   const client: ZooworkClient = {
     apps: createAppsApi(json, query, buildWriteHeaders),
+    mcpServers: createMcpServersApi(json, query),
     ...createDeveloperApi(json, bytes, artifactSelectors),
     ...createVaultApi(json, vaultFailure, { query, sessions }),
     listModels: async () => {

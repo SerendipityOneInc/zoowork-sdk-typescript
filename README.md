@@ -326,6 +326,11 @@ also fired in the same turn); on Webhooks, a custom-tool-ended turn emits `run.f
 emits `run.yielded` instead of `run.finished` (so webhook consumers subscribed only to
 `run.finished` will not receive a yielded turn).
 
+For tenant MCP registration, use `client.mcpServers` with a Project API key. Create a draft,
+call `enable` with its revision, then poll `get` until the registration is active. Add
+`{ type: 'registered', server_id: id }` to the Agent's `resource.mcp` to use it.
+The registry is scoped to the key's project and requires rollout for that project.
+
 An MCP server declaration's `context` is opt-in and is not authentication: it passes runtime
 coordinates such as the Agent and Session IDs to the server. `permission` sets the server's default
 approval; `tools` overrides it per exact tool name.
