@@ -156,9 +156,12 @@ export interface WebhookRunFinishedData extends WebhookRunEventData {
   status?: 'succeeded' | 'failed' | 'aborted'
   /**
    * How the run ended: `succeeded`, `failed`, `timed_out`, `cancelled_by_user`,
-   * `cancelled_by_system`, `approval_rejected` or `policy_denied`. A run that ends after a denied or
-   * timed-out approval keeps `status: 'succeeded'` and reports `approval_rejected` here. Typed as
-   * `string` so a new value needs no SDK release.
+   * `cancelled_by_system`, `approval_rejected`, `policy_denied` or `billing_rejected`. A run that
+   * ends after a denied or timed-out approval keeps `status: 'succeeded'` and reports
+   * `approval_rejected` here. A run refused because the account has no credits left or no active
+   * subscription keeps `status: 'failed'` and reports `billing_rejected`; runs before that value
+   * was introduced report `policy_denied` for it. Typed as `string` so a new value needs no SDK
+   * release.
    */
   terminal_outcome?: string
   output_type?: string
@@ -294,6 +297,14 @@ export interface WebhookScheduleConfigData extends WebhookEventAttribution {
   resource_version?: number
   enabled?: boolean
   changed_fields?: string[]
+  /**
+   * On `schedule.paused`, the machine-readable reason the platform paused the schedule, for
+   * example `billing_insufficient_credits` or `billing_no_active_subscription` after a scheduled
+   * run was refused for billing, or a `vault_*` reason when its Vault credentials stopped being
+   * usable. Absent when the schedule was disabled through the API. Set `enabled: true` to resume;
+   * missed fires are not replayed. Typed as `string` so a new reason needs no SDK release.
+   */
+  pause_reason?: string
 }
 
 export interface WebhookTestData extends WebhookEventAttribution {
