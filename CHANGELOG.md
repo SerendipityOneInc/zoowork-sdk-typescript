@@ -3,8 +3,12 @@
 All notable changes to `@zoowork-ai/sdk` (formerly `@zooclaw-agents/sdk`). Dates are the
 day the behaviour was verified, not the day it was written.
 
-## Unreleased
+## 0.22.0 — 2026-12-14
 
+- Add `client.mcpServers` for tenant MCP registration with a Project API key: `create`, `list`,
+  `get`, `update`, `refreshTools`, `enable`, `disable`, `retire` and `auditEvents`. Reference an
+  active registration from an Agent with `{ type: 'registered', server_id }` in `resource.mcp`.
+  Registration is available to every Platform project.
 - Add `readConversationAttachment`, `streamConversationAttachment` and
   `getConversationAttachmentUrl` for files the Agent delivered to a Session. Read and stream
   automatically use the content route on `409 attachment_stream_required`. Run output artifacts
