@@ -207,7 +207,7 @@ to use the owner; IM sessions reject it. See the field's SDK comment for input c
 
 New Agents receive global Skills by default. Use `listAgentSkills(agentId)` to inspect attached Skills. At create time, each `resource.skills` entry needs a `skill_id` and stays on the version resolved at creation, including `'latest'`; to keep a Skill on the newest version, assign it after creation with no `versionPin`. `include_global_skills: false` or an empty list opts out of automatic global Skills. An entry with `name` makes the list the Agent's exact Skill set, drops global Skills, and makes later assignment calls return `409 source_owned_skills`. A named Project key uploads Skills to its Project scope; a Default Project key uploads at organization scope. Keep source changes in your application; use persona documents for standing instructions and Session messages for text task data.
 
-## Schedules, wake and exec
+## Schedules and exec
 
 ```ts
 await zc.createSchedule(agent.agent_id, {
@@ -216,7 +216,7 @@ await zc.createSchedule(agent.agent_id, {
   payload: { kind: 'agentTurn', message: 'Generate the daily report.' },
 })
 
-await zc.wake(agent.agent_id, { text: 'Review the pending deployment.' }) // at the next heartbeat
+await zc.triggerSchedule(agent.agent_id, 'daily-report') // run it once, now
 
 const { exit_code, stdout } = await zc.exec(agent.agent_id, ['bash', '-lc', 'pwd'])
 ```
@@ -253,7 +253,7 @@ needs an agent-scope sandbox.
   The run evaluates and revises itself up to `maxIterations` (1–5), and under the default
   `publish: 'after_satisfied'` a result that failed evaluation is not announced. An agent-level
   default lives at `resource.outcome`; a job's own `outcome` overrides it, and an explicit
-  `null` opts the job out. Cron fires only — heartbeats and interactive sessions never evaluate.
+  `null` opts the job out. Cron fires only — interactive sessions never evaluate.
 
 ## Sessions, approvals, environments
 

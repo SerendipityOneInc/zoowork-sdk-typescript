@@ -536,7 +536,7 @@ export type OutcomeEvaluator =
  * Attach it to a cron schedule (`payload.outcome`) or as an agent-level default (top-level
  * `outcome` on {@link AgentResource}); the job-level value overrides the default, and an
  * explicit `null` on the job disables the default for that job. It governs cron fires ONLY —
- * heartbeats and interactive sessions never evaluate. The runtime loops
+ * interactive sessions never evaluate, and neither did legacy heartbeats. The runtime loops
  * evaluate → revise → finalize inside the same run, up to `maxIterations` (1–5, default 3),
  * and under the default `publish: 'after_satisfied'` nothing that failed evaluation is
  * announced or published. `description` is what the evaluator judges against, ≤4096 chars.
@@ -1873,6 +1873,13 @@ export interface UploadFileResult {
   sha256: string
 }
 
+/**
+ * What {@link ZooworkClient.wake} answered.
+ *
+ * @deprecated The API removed `POST /v1/agents/{id}/wake`
+ * (SerendipityOneInc/zooclaw-engine#3268), so nothing returns this any more. Use
+ * {@link ZooworkClient.triggerSchedule} or {@link ZooworkClient.createSchedule} instead.
+ */
 export interface WakeResult {
   mode: 'now' | 'next-heartbeat' | string
   /** The reminder was written to the pending queue. */
@@ -2519,7 +2526,7 @@ export interface ZooworkClient extends DeveloperApi, VaultApi {
     attachmentId: string,
   ): Promise<ConversationAttachmentUrl>
 
-  // ── automation: schedules, wake ──
+  // ── automation: schedules, wake (deprecated) ──
   listSchedules(agentId: string): Promise<ScheduleRecord[]>
   /**
    * 201 with a create receipt carrying only `schedule_name`
@@ -2562,11 +2569,11 @@ export interface ZooworkClient extends DeveloperApi, VaultApi {
   /**
    * Push a reminder into the agent's heartbeat queue.
    *
-   * `next-heartbeat` (the default) only writes the pending row — it needs no Temporal client,
-   * but nothing consumes it unless the agent has a heartbeat configured. `now` writes the row
-   * AND kicks the heartbeat schedule, and is `409` when no heartbeat is enabled; if the
-   * heartbeat is already busy the kick is skipped (overlap SKIP) and the row waits for the next
-   * one. `deliverToUser: false` keeps the reminder internal to the agent's own reasoning.
+   * @deprecated The API removed agent heartbeats and `POST /v1/agents/{id}/wake`
+   * (SerendipityOneInc/zooclaw-engine#3268); this call fails with HTTP 404. To run an existing
+   * schedule immediately, use `triggerSchedule(agentId, scheduleId)`. To run a prompt once at a
+   * given time, use `createSchedule` with a one-shot `schedule: { kind: 'at', at: '<ISO instant>' }`.
+   * The method stays until the next major version.
    */
   wake(agentId: string, input: { text: string; mode?: 'now' | 'next-heartbeat'; deliverToUser?: boolean }): Promise<WakeResult>
 

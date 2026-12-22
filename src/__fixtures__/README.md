@@ -38,6 +38,10 @@ key does not grant those permissions. Verify access to each resource family befo
 The probe creates throwaway resources and deletes what it creates. Re-recording rewrites
 this directory from scratch, so a re-record is a clean diff of what the server changed.
 
+`wake.json` is the exception. The API removed `POST /agents/{id}/wake`, so the probe no longer
+records it, but the deprecated `wake()` is still tested against it. After a re-record, restore it
+with `git restore src/__fixtures__/wake.json`; delete it together with `wake()`.
+
 ## Scrubbing
 
 Headers are never captured, so no `Authorization` can reach disk. Agent, computer, session,
