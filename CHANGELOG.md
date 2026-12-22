@@ -3,7 +3,7 @@
 All notable changes to `@zoowork-ai/sdk` (formerly `@zooclaw-agents/sdk`). Dates are the
 day the behaviour was verified, not the day it was written.
 
-## Unreleased
+## 0.22.1 — 2026-12-22
 
 - Deprecate `wake()` and `WakeResult`. The API removed agent heartbeats and
   `POST /v1/agents/{id}/wake`, so the call now fails with HTTP 404. Use `triggerSchedule` to run an
