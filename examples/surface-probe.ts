@@ -5,7 +5,7 @@
  *
  * `capability-probe.ts` walks the agent LIFECYCLE (create → turn → interrupt → stop).
  * This one walks everything that hangs off a running agent: the skill registry, schedules,
- * wake, exec, session management, approvals, environments and the paging event reader.
+ * exec, session management, approvals, environments and the paging event reader.
  * A method that typechecks but sends the wrong shape is worthless, so every probe below
  * scores what the SERVER actually answered, not what the types promised.
  *
@@ -657,19 +657,7 @@ try {
     createdScheduleIds.splice(createdScheduleIds.indexOf(outcomeScheduleId), 1)
   })
 
-  // ── 3. wake ─────────────────────────────────────────────────────────────────
-  await probe('wake', async () => {
-    rec.tag('wake')
-    const w = await zc.wake(agentId, { text: `${marker} wake reminder`, deliverToUser: false })
-    record(
-      'wake',
-      w.queued ? 'WORKS' : 'DIFFERS',
-      `mode=${w.mode} queued=${w.queued} triggered=${w.triggered} — default next-heartbeat writes the pending row without a Temporal client`,
-      w,
-    )
-  })
-
-  // ── 4. exec ─────────────────────────────────────────────────────────────────
+  // ── 3. exec ─────────────────────────────────────────────────────────────────
   await probe('exec', async () => {
     // The sandbox may still be cold or the config unrendered right after create; both are
     // 409s with a specific type, and both clear on their own. Retry only those.
@@ -716,7 +704,7 @@ try {
     )
   })
 
-  // ── 4b. the projection AFTER a sandbox exists ───────────────────────────────
+  // ── 3b. the projection AFTER a sandbox exists ───────────────────────────────
   await probe('getAgent (environment locked)', async () => {
     // exec forced a sandbox into existence, and the first sandbox FREEZES the Environment pin.
     // This is the only way to produce a locked projection, so it is captured right after exec.
@@ -756,7 +744,7 @@ try {
     }
   })
 
-  // ── 5. sessions: a real turn, then the management surfaces ──────────────────
+  // ── 4. sessions: a real turn, then the management surfaces ──────────────────
   let mainSession = ''
   await probe('createSession + turn', async () => {
     rec.tag('create-session')
@@ -898,7 +886,7 @@ try {
     )
   })
 
-  // ── 6. approvals ────────────────────────────────────────────────────────────
+  // ── 5. approvals ────────────────────────────────────────────────────────────
   await probe('listApprovals', async () => {
     rec.tag('list-approvals')
     const pending = await zc.listApprovals(agentId, { status: 'pending' })
@@ -912,7 +900,7 @@ try {
     )
   })
 
-  // ── 6b. system prompt ───────────────────────────────────────────────────────
+  // ── 5b. system prompt ───────────────────────────────────────────────────────
   await probe('getSystemPrompt', async () => {
     rec.tag('get-system-prompt')
     const sp = await zc.getSystemPrompt(agentId)
@@ -984,7 +972,7 @@ try {
     }
   })
 
-  // ── 6c. artifacts ───────────────────────────────────────────────────────────
+  // ── 5c. artifacts ───────────────────────────────────────────────────────────
   await probe('listArtifacts', async () => {
     // First call untagged: it warms the SDK's ownership cache with a projection GET, so the
     // TAGGED call below is the single artifacts request.
@@ -1045,7 +1033,7 @@ try {
     )
   })
 
-  // ── 7. environments ─────────────────────────────────────────────────────────
+  // ── 6. environments ─────────────────────────────────────────────────────────
   let envId = ''
   await probe('listEnvironments', async () => {
     rec.tag('list-environments')

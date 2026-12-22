@@ -3,6 +3,13 @@
 All notable changes to `@zoowork-ai/sdk` (formerly `@zooclaw-agents/sdk`). Dates are the
 day the behaviour was verified, not the day it was written.
 
+## Unreleased
+
+- Deprecate `wake()` and `WakeResult`. The API removed agent heartbeats and
+  `POST /v1/agents/{id}/wake`, so the call now fails with HTTP 404. Use `triggerSchedule` to run an
+  existing schedule immediately, or `createSchedule` with a one-shot `at` schedule. The method and
+  type stay until the next major version.
+
 ## 0.22.0 — 2026-12-14
 
 - Add `client.mcpServers` for tenant MCP registration with a Project API key: `create`, `list`,

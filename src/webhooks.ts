@@ -119,7 +119,8 @@ export interface WebhookEventAttribution {
 export interface WebhookScheduleRunRef {
   /**
    * The public schedule id — the same id you pass to the schedules API routes
-   * (`/schedules/{schedule_id}`). A heartbeat fire uses `heartbeat`.
+   * (`/schedules/{schedule_id}`). `heartbeat` is a legacy value, seen only on historical events
+   * from agent heartbeats, which the API has removed.
    */
   schedule_id: string
   fired_at: string
@@ -230,8 +231,8 @@ export interface WebhookOutcomeEvaluatedData extends WebhookEventAttribution {
   grader_type?: string
   /**
    * The public schedule id of the run's triggering fire, when one triggered it — the same id
-   * you pass to the schedules API routes (`/schedules/{schedule_id}`). A heartbeat fire uses
-   * `heartbeat`.
+   * you pass to the schedules API routes (`/schedules/{schedule_id}`). `heartbeat` is a
+   * legacy value, seen only on historical events from agent heartbeats, which the API has removed.
    */
   schedule_id?: string
 }
@@ -255,7 +256,8 @@ export interface WebhookSessionDeletedData extends WebhookEventAttribution {
 export interface WebhookScheduleFireData extends WebhookEventAttribution {
   /**
    * The public schedule id — the same id you pass to the schedules API routes
-   * (`/schedules/{schedule_id}`). A heartbeat fire uses `heartbeat`.
+   * (`/schedules/{schedule_id}`). `heartbeat` is a legacy value, seen only on historical events
+   * from agent heartbeats, which the API has removed.
    */
   schedule_id: string
   fired_at: string
@@ -290,7 +292,8 @@ export interface WebhookScheduleFinishedData extends WebhookScheduleFireData {
 export interface WebhookScheduleConfigData extends WebhookEventAttribution {
   /**
    * The public schedule id — the same id you pass to the schedules API routes
-   * (`/schedules/{schedule_id}`). A heartbeat fire uses `heartbeat`.
+   * (`/schedules/{schedule_id}`). `heartbeat` is a legacy value, seen only on historical events
+   * from agent heartbeats, which the API has removed.
    */
   schedule_id: string
   /** Monotonic per schedule; the ordering to trust, since deliveries can overtake each other. */
