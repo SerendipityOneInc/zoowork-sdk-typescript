@@ -3,6 +3,14 @@
 All notable changes to `@zoowork-ai/sdk` (formerly `@zooclaw-agents/sdk`). Dates are the
 day the behaviour was verified, not the day it was written.
 
+## 0.23.0 — 2026-12-29
+
+- Add `client.mcpServers.usage` for `GET /service/v1/mcp/usage`: calls, errors and latency for the project's
+  registered MCP servers, filtered by `startDate`, `endDate`, `serverId` and `agentId`
+  and grouped by `day` (default), `server`, `tool` or `agent`. Dates are UTC and inclusive, up to
+  90 days; the default is the last 30. For monitoring, not billing. A deployment without usage data
+  returns HTTP 501 `usage_not_supported`.
+
 ## 0.22.1 — 2026-12-22
 
 - Deprecate `wake()` and `WakeResult`. The API removed agent heartbeats and
