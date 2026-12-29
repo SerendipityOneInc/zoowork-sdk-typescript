@@ -332,6 +332,11 @@ call `enable` with its revision, then poll `get` until the registration is activ
 The registry is scoped to the key's project and is available to every Platform project.
 Raw tool names use 1–44 ASCII letters, digits, underscores, or hyphens.
 
+`mcpServers.usage({ startDate, endDate, serverId, agentId, groupBy })` reports calls, errors and
+latency for the project's registered servers, grouped by `day` (default), `server`, `tool` or
+`agent`. Dates are UTC and inclusive, up to 90 days; the default is the last 30. Use it for
+monitoring, not for billing or reconciliation.
+
 An MCP server declaration's `context` is opt-in and is not authentication: it passes runtime
 coordinates such as the Agent and Session IDs to the server. `permission` sets the server's default
 approval; `tools` overrides it per exact tool name.

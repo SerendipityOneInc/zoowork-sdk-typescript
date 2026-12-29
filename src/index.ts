@@ -318,5 +318,6 @@ export type {
 export type {
   McpRegistration, McpRegistrationAction, McpRegistrationAuditEvent, McpRegistrationCreate,
   McpRegistrationPage, McpRegistrationPageOptions, McpRegistrationStatus, McpRegistrationToolInput,
-  McpRegistrationUpdate, McpServersApi, McpToolRefresh, RegisteredMcpReference,
+  McpRegistrationUpdate, McpServersApi, McpToolRefresh, McpUsage, McpUsageGroupBy, McpUsageItem, McpUsageMetrics,
+  McpUsageOptions, RegisteredMcpReference,
 } from './mcp-servers.js'

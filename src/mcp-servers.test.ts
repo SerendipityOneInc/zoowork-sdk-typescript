@@ -64,6 +64,30 @@ it('maps tenant registration operations, references and server errors to the pub
   expect(JSON.parse(String(requests[9]!.init?.body)).resource.mcp).toEqual(resource.mcp)
 })
 
+it('reads project MCP usage with the API query names', async () => {
+  const urls: URL[] = []
+  const usage = { group_by: 'tool', total: { calls: 2, errors: 1 }, items: [], truncated: false }
+  const { mcpServers } = createZooworkClient({
+    apiKey: 'test-key',
+    fetch: async (input) => {
+      urls.push(new URL(input))
+      return urls.length < 3
+        ? Response.json(usage)
+        : Response.json({ code: 'usage_not_supported', detail: 'Not supported' }, { status: 501 })
+    },
+  })
+  expect(await mcpServers.usage({
+    startDate: '2026-12-01', endDate: '2026-12-29', serverId: 't-12345678', agentId: 'agt_example', groupBy: 'tool',
+  })).toEqual(usage)
+  await mcpServers.usage()
+  await expect(mcpServers.usage()).rejects.toMatchObject({ status: 501, type: 'usage_not_supported' })
+  expect(urls.map(({ pathname }) => pathname)).toEqual(Array(3).fill('/service/v1/mcp/usage'))
+  expect(Object.fromEntries(urls[0]!.searchParams)).toEqual({
+    start_date: '2026-12-01', end_date: '2026-12-29', server_id: 't-12345678', agent_id: 'agt_example', group_by: 'tool',
+  })
+  expect(urls[1]!.search).toBe('')
+})
+
 it('keeps direct URL declarations and registered references mutually exclusive', () => {
   const registered = { type: 'registered', server_id: 't-12345678' } satisfies RegisteredMcpReference
   // @ts-expect-error Registered references cannot carry a direct URL, even in an Agent resource literal.
