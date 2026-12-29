@@ -77,6 +77,48 @@ export interface McpRegistrationAuditEvent {
   [field: string]: unknown
 }
 
+export type McpUsageGroupBy = 'day' | 'server' | 'tool' | 'agent'
+
+/** Filters for {@link McpServersApi.usage}. Dates are UTC, `YYYY-MM-DD` and inclusive. */
+export interface McpUsageOptions {
+  /** Defaults to 30 days ending at `endDate`. The range can cover at most 90 days. */
+  startDate?: string
+  /** Defaults to today. */
+  endDate?: string
+  serverId?: string
+  agentId?: string
+  /** Defaults to `day`. */
+  groupBy?: McpUsageGroupBy
+}
+
+export interface McpUsageMetrics {
+  calls: number
+  errors: number
+  avg_duration_ms: number | null
+  p95_duration_ms: number | null
+}
+
+/** One group. Only the keys of the requested `group_by` are present. */
+export interface McpUsageItem extends McpUsageMetrics {
+  date?: string
+  server_id?: string
+  display_name?: string | null
+  tool?: string | null
+  agent_id?: string | null
+  [field: string]: unknown
+}
+
+export interface McpUsage {
+  start_date: string
+  end_date: string
+  group_by: McpUsageGroupBy
+  total: McpUsageMetrics
+  items: McpUsageItem[]
+  /** True when more groups exist than `items` holds. `total` still covers every call. */
+  truncated: boolean
+  [field: string]: unknown
+}
+
 export interface McpServersApi {
   create(input: McpRegistrationCreate, idempotencyKey?: string): Promise<McpRegistration>
   list(options?: McpRegistrationPageOptions & { status?: McpRegistrationStatus }): Promise<McpRegistrationPage<McpRegistration>>
@@ -87,6 +129,11 @@ export interface McpServersApi {
   disable(serverId: string, input: McpRegistrationAction, idempotencyKey?: string): Promise<McpRegistration>
   retire(serverId: string, input: McpRegistrationAction, idempotencyKey?: string): Promise<McpRegistration>
   auditEvents(serverId: string, options?: McpRegistrationPageOptions): Promise<McpRegistrationPage<McpRegistrationAuditEvent>>
+  /**
+   * Calls to the project's registered MCP servers. For monitoring, not billing or reconciliation.
+   * A deployment without usage data fails with HTTP 501 `usage_not_supported`.
+   */
+  usage(options?: McpUsageOptions): Promise<McpUsage>
 }
 
 const BASE = '/mcp/servers'
@@ -112,5 +159,8 @@ export function createMcpServersApi(
     disable: (id, input, key) => write('POST', path(id) + ':disable', input, key),
     retire: (id, { revision, reason }, key) => write('DELETE', path(id) + query({ revision, reason }), undefined, key),
     auditEvents: (id, { cursor, limit } = {}) => json(path(id) + '/audit_events' + query({ cursor, limit })),
+    usage: ({ startDate, endDate, serverId, agentId, groupBy } = {}) => json('/mcp/usage' + query({
+      start_date: startDate, end_date: endDate, server_id: serverId, agent_id: agentId, group_by: groupBy,
+    })),
   }
 }
