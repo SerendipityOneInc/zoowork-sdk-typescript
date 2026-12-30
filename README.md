@@ -237,8 +237,9 @@ agent-scope sandbox.
 Inside `/workspace`, files can be up to 256 MiB, and paths containing `..` and targets that are
 symlinks or directories are rejected. The bytes go to file storage through a signed URL, without
 your API key, so your network must allow HTTPS to the storage host as well as to the API. The SDK
-deletes that temporary copy afterwards. If the connection is lost during the last step, the file
-may already be in place: check it before uploading again.
+then tries to delete that temporary copy. A failed delete does not change the upload's outcome, and
+the copy may stay in your project. If the connection is lost during the last step, the file may
+already be in place: check it before uploading again.
 
 An absolute path outside `/workspace`, such as `/tmp/report.pdf`, is sent through `exec` about
 72 KB per call instead, so it suits files up to a few megabytes.

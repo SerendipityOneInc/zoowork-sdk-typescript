@@ -2604,8 +2604,9 @@ export interface ZooworkClient extends DeveloperApi, VaultApi {
    * API key, and the sandbox downloads them and checks their SHA-256 before they replace an
    * existing file. Files are limited to 256 MiB. A path containing `..`, and a target that is a
    * symlink or a directory, are rejected. An existing file keeps its permissions and is left
-   * untouched when the content is already the same. The stored copy is temporary: it is deleted
-   * after the upload, whether or not the upload succeeded.
+   * untouched when the content is already the same. Whether or not the upload succeeds, the SDK
+   * then tries to delete the temporary stored copy. A failed delete does not change the upload's
+   * outcome, and the copy may stay in the project.
    *
    * An absolute path outside `/workspace` is written through {@link ZooworkClient.exec} instead,
    * about 72 KB per call, so that suits files up to a few megabytes.
@@ -2930,10 +2931,9 @@ export function createZooworkClient(cfg: ZooworkConfig = {}): ZooworkClient {
    * PUT the bytes to the signed URL. The URL is its own authorization: the API key stays off this
    * request, and neither the URL nor the storage reply (which can echo parts of it) reaches an error.
    *
-   * The body is a Blob of small slices because Node's fetch gives up after 300 seconds without
-   * response headers and only restarts that clock per chunk written. One big buffer is one chunk,
-   * so any upload longer than that would fail; a ReadableStream would lose the Content-Length that
-   * the URL signs.
+   * The body is a Blob of small slices because Node's fetch limits the wait for response headers to
+   * 300 seconds, and does not refresh that timer while one whole buffer is being written. Slices let
+   * it refresh as the body is written, and a Blob keeps the Content-Length that the URL signs.
    */
   const putToStorage = async (upload: { url: string; headers: Record<string, string> }, data: Uint8Array): Promise<void> => {
     const slices: BlobPart[] = []
@@ -2945,7 +2945,8 @@ export function createZooworkClient(cfg: ZooworkConfig = {}): ZooworkClient {
       const code = (error as { cause?: { code?: unknown } } | null)?.cause?.code
       throw new Error(`uploadFile: could not send the file to storage${typeof code === 'string' ? ` (${code})` : ''}`)
     }
-    const text = await res.text()
+    // The status is already known, and a read error could quote the URL.
+    const text = await res.text().catch(() => '')
     if (res.ok) return
     const code = /<Code>([^<]+)<\/Code>/.exec(text)?.[1]
     throw new ZooworkError(res.status, `uploadFile: storage answered HTTP ${res.status}${code ? ` ${code}` : ''}`, code)

@@ -1009,7 +1009,7 @@ test('uploadFile under /workspace creates, PUTs, completes, imports and deletes,
   const body = put.body as Blob
   expect(new Uint8Array(await body.arrayBuffer())).toEqual(data)
   expect(body.type).toBe('') // a type would add a Content-Type header the caller did not choose
-  // Several chunks, not one: Node's fetch only restarts its 300 s header timeout per chunk.
+  // Several chunks, not one, so Node's fetch can refresh its 300 s header timeout while writing.
   const reader = body.stream().getReader()
   expect((await reader.read()).value!.length).toBe(65_536)
   await reader.cancel()
@@ -1070,6 +1070,19 @@ test('uploadFile errors never carry the signed URL', async () => {
   const denied = await rejection(refused.client.uploadFile('a', 'a.txt', 'x'))
   expect(denied.message).toBe('uploadFile: storage answered HTTP 403 AccessDenied')
   expect(everything(denied)).not.toContain('sekret')
+
+  // The status arrives, then reading the body fails with an error that quotes the URL.
+  const unreadable = (status: number) => filesApi((step) => (step === 'PUT storage'
+    ? new Response(new ReadableStream({ start: (c) => c.error(new Error(`reading ${STORAGE_URL} failed`)) }), { status })
+    : undefined))
+  const cut = unreadable(403)
+  const unread = await rejection(cut.client.uploadFile('a', 'a.txt', 'x'))
+  expect([unread.name, unread.status]).toEqual(['ZooworkError', 403])
+  expect(everything(unread)).not.toContain('sekret')
+  expect(cut.steps).toEqual([FILES_STEPS[0], FILES_STEPS[1], FILES_STEPS[4]])
+  const accepted = unreadable(200)
+  await accepted.client.uploadFile('a', 'a.txt', 'x')
+  expect(accepted.steps).toEqual(FILES_STEPS)
 
   const broken = filesApi((step) => {
     if (step === 'PUT storage') throw Object.assign(new TypeError(`request to ${STORAGE_URL} failed`), { cause: { code: 'ECONNRESET' } })

@@ -6,8 +6,9 @@ day the behaviour was verified, not the day it was written.
 ## Unreleased
 
 - `uploadFile` sends files under `/workspace` through the Files API instead of `exec`: it uploads
-  the bytes to a signed storage URL without the API key, imports them into the sandbox, then
-  deletes the temporary stored copy. The method, its parameters and its result are unchanged.
+  the bytes to a signed storage URL without the API key, imports them into the sandbox, then tries
+  to delete the temporary stored copy. A failed delete does not change the upload's outcome, and the
+  copy may stay in the project. The method, its parameters and its result are unchanged.
   Absolute paths outside `/workspace` still go through `exec`. Under `/workspace`:
   - Files can be up to 256 MiB; a larger one is rejected.
   - A path containing `..`, and a target that is a symlink or a directory, are now rejected.
