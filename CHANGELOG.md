@@ -3,7 +3,7 @@
 All notable changes to `@zoowork-ai/sdk` (formerly `@zooclaw-agents/sdk`). Dates are the
 day the behaviour was verified, not the day it was written.
 
-## Unreleased
+## 0.24.0 — 2026-12-30
 
 - `uploadFile` sends files under `/workspace` through the Files API instead of `exec`: it uploads
   the bytes to a signed storage URL without the API key, imports them into the sandbox, then tries
