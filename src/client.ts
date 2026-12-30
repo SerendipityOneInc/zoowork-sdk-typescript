@@ -2598,15 +2598,24 @@ export interface ZooworkClient extends DeveloperApi, VaultApi {
    * Copy a file into the agent's sandbox so the Agent can read it by path.
    *
    * `path` is absolute, or relative to `/workspace`; parent directories are created. A string is
-   * written as UTF-8. The content travels through {@link ZooworkClient.exec} in base64 chunks,
-   * lands in a temporary file beside the target, is checked against its SHA-256 inside the
-   * sandbox, and only then moves into place, so a failed upload leaves nothing at `path`.
+   * written as UTF-8.
    *
-   * Each chunk is one `exec` call carrying about 72 KB, so this suits files up to a few
-   * megabytes. It has exec's requirements: an agent-scope sandbox and a rendered config.
+   * Inside `/workspace` the bytes go to file storage through a signed URL, which never sees the
+   * API key, and the sandbox downloads them and checks their SHA-256 before they replace an
+   * existing file. Files are limited to 256 MiB. A path containing `..`, and a target that is a
+   * symlink or a directory, are rejected. An existing file keeps its permissions and is left
+   * untouched when the content is already the same. The stored copy is temporary: it is deleted
+   * after the upload, whether or not the upload succeeded.
    *
-   * Rejects with `ZooworkError` when a call fails, and with `Error` when a sandbox command exits
-   * non-zero or the checksum does not match.
+   * An absolute path outside `/workspace` is written through {@link ZooworkClient.exec} instead,
+   * about 72 KB per call, so that suits files up to a few megabytes.
+   *
+   * Both need an agent-scope sandbox and a rendered config, as exec does.
+   *
+   * Rejects with `ZooworkError` when a request is refused, and with `Error` when the bytes cannot
+   * be sent to storage or, outside `/workspace`, when a sandbox command exits non-zero. If the
+   * connection is lost during the last step the file may already be in place; check the target
+   * before uploading again.
    */
   uploadFile(agentId: string, path: string, content: Blob | ArrayBuffer | Uint8Array | string): Promise<UploadFileResult>
 
@@ -2879,20 +2888,13 @@ export function createZooworkClient(cfg: ZooworkConfig = {}): ZooworkClient {
    */
   const UPLOAD_CHUNK_BYTES = 72_000
 
-  const uploadFile = async (
+  /** For absolute paths outside `/workspace`, which the Files import does not write to. */
+  const uploadThroughExec = async (
     agentId: string,
     path: string,
-    content: Blob | ArrayBuffer | Uint8Array | string,
+    data: Uint8Array,
+    sha256: string,
   ): Promise<UploadFileResult> => {
-    if (path === '') throw new Error('uploadFile: path is required')
-    const data =
-      typeof content === 'string' ? new TextEncoder().encode(content)
-      : content instanceof Blob ? new Uint8Array(await content.arrayBuffer())
-      : content instanceof ArrayBuffer ? new Uint8Array(content)
-      : content
-    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', data as BufferSource))
-    const sha256 = Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('')
-
     // `bash -c SCRIPT NAME ARG…`: values arrive as "$1", "$2", … and are never parsed as shell.
     const sh = async (script: string, ...args: string[]): Promise<ExecResult> => {
       const res = await exec(agentId, ['bash', '-c', script, 'upload', ...args])
@@ -2922,6 +2924,77 @@ export function createZooworkClient(cfg: ZooworkConfig = {}): ZooworkClient {
       await exec(agentId, ['rm', '-f', partial]).catch(() => undefined)
       throw error
     }
+  }
+
+  /**
+   * PUT the bytes to the signed URL. The URL is its own authorization: the API key stays off this
+   * request, and neither the URL nor the storage reply (which can echo parts of it) reaches an error.
+   *
+   * The body is a Blob of small slices because Node's fetch gives up after 300 seconds without
+   * response headers and only restarts that clock per chunk written. One big buffer is one chunk,
+   * so any upload longer than that would fail; a ReadableStream would lose the Content-Length that
+   * the URL signs.
+   */
+  const putToStorage = async (upload: { url: string; headers: Record<string, string> }, data: Uint8Array): Promise<void> => {
+    const slices: BlobPart[] = []
+    for (let offset = 0; offset < data.length; offset += 65_536) slices.push(data.subarray(offset, offset + 65_536) as BlobPart)
+    let res: Response
+    try {
+      res = await doFetch(upload.url, { method: 'PUT', headers: upload.headers, body: new Blob(slices) })
+    } catch (error) {
+      const code = (error as { cause?: { code?: unknown } } | null)?.cause?.code
+      throw new Error(`uploadFile: could not send the file to storage${typeof code === 'string' ? ` (${code})` : ''}`)
+    }
+    const text = await res.text()
+    if (res.ok) return
+    const code = /<Code>([^<]+)<\/Code>/.exec(text)?.[1]
+    throw new ZooworkError(res.status, `uploadFile: storage answered HTTP ${res.status}${code ? ` ${code}` : ''}`, code)
+  }
+
+  const uploadThroughFiles = async (
+    agentId: string,
+    path: string,
+    data: Uint8Array,
+    sha256: string,
+  ): Promise<UploadFileResult> => {
+    const file = await json<{ file_id: string; upload: { url: string; headers: Record<string, string> } }>('/files', {
+      method: 'POST',
+      body: JSON.stringify({ filename: 'upload.bin', size: data.length, sha256 }),
+    })
+    const filePath = `/files/${encodeURIComponent(file.file_id)}`
+    try {
+      await putToStorage(file.upload, data)
+      await json(`${filePath}%3Acomplete`, { method: 'POST' })
+      const written = await json<UploadFileResult>(`${agents(agentId)}/files%3Aimport`, {
+        method: 'POST',
+        body: JSON.stringify({ file_id: file.file_id, path }),
+      })
+      return { path: written.path, size: written.size, sha256: written.sha256 }
+    } finally {
+      // Best effort: the caller needs the upload's own outcome, not the cleanup's.
+      await json(`${filePath}/delete`, { method: 'POST', signal: AbortSignal.timeout(5_000) }).catch(() => undefined)
+    }
+  }
+
+  const uploadFile = async (
+    agentId: string,
+    path: string,
+    content: Blob | ArrayBuffer | Uint8Array | string,
+  ): Promise<UploadFileResult> => {
+    if (path === '') throw new Error('uploadFile: path is required')
+    const data =
+      typeof content === 'string' ? new TextEncoder().encode(content)
+      : content instanceof Blob ? new Uint8Array(await content.arrayBuffer())
+      : content instanceof ArrayBuffer ? new Uint8Array(content)
+      : content
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', data as BufferSource))
+    const sha256 = Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('')
+
+    // No other path clean-up here: the server decides what `..`, `.` and symlinks mean.
+    const target = path.startsWith('/') ? path : `/workspace/${path}`
+    return target.startsWith('/workspace/')
+      ? uploadThroughFiles(agentId, target, data, sha256)
+      : uploadThroughExec(agentId, target, data, sha256)
   }
 
   // Both public overloads share this implementation; the deprecated `after` one only differs in
