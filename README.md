@@ -231,9 +231,18 @@ const file = await zc.uploadFile(agent.agent_id, 'input/report.pdf', await readF
 ```
 
 `uploadFile` copies bytes or a string into the Agent's sandbox and verifies the SHA-256 there
-before the file appears at its path. A relative path resolves against `/workspace`. It sends the
-content through `exec` about 72 KB per call, so it suits files up to a few megabytes, and it
-needs an agent-scope sandbox.
+before the file appears at its path. A relative path resolves against `/workspace`. It needs an
+agent-scope sandbox.
+
+Inside `/workspace`, files can be up to 256 MiB, and paths containing `..` and targets that are
+symlinks or directories are rejected. The bytes go to file storage through a signed URL, without
+your API key, so your network must allow HTTPS to the storage host as well as to the API. The SDK
+then tries to delete that temporary copy. A failed delete does not change the upload's outcome, and
+the copy may stay in your project. If the connection is lost during the last step, the file may
+already be in place: check it before uploading again.
+
+An absolute path outside `/workspace`, such as `/tmp/report.pdf`, is sent through `exec` about
+72 KB per call instead, so it suits files up to a few megabytes.
 
 - **Schedules outlive their agent.** `stopAgent` and `deleteAgent` leave the definitions in
   place. While the agent is stopped or deleted, each fire is skipped without starting a turn,

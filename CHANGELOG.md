@@ -3,6 +3,21 @@
 All notable changes to `@zoowork-ai/sdk` (formerly `@zooclaw-agents/sdk`). Dates are the
 day the behaviour was verified, not the day it was written.
 
+## Unreleased
+
+- `uploadFile` sends files under `/workspace` through the Files API instead of `exec`: it uploads
+  the bytes to a signed storage URL without the API key, imports them into the sandbox, then tries
+  to delete the temporary stored copy. A failed delete does not change the upload's outcome, and the
+  copy may stay in the project. The method, its parameters and its result are unchanged.
+  Absolute paths outside `/workspace` still go through `exec`. Under `/workspace`:
+  - Files can be up to 256 MiB; a larger one is rejected.
+  - A path containing `..`, and a target that is a symlink or a directory, are now rejected.
+  - Overwriting a file keeps its permissions, and a file that already has the same content is not
+    rewritten.
+  - A failed upload no longer guarantees that nothing changed at the path: if the connection is
+    lost during the last step, the file may already be updated.
+  - The client must be able to reach the storage host over HTTPS.
+
 ## 0.23.0 — 2026-12-29
 
 - Add `client.mcpServers.usage` for `GET /service/v1/mcp/usage`: calls, errors and latency for the project's

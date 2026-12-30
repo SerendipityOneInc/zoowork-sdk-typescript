@@ -924,18 +924,18 @@ function sandbox(reply: (args: string[], n: number) => { exit_code: number; stdo
 const sha256Hex = async (data: Uint8Array): Promise<string> =>
   Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', data as BufferSource)), (b) => b.toString(16).padStart(2, '0')).join('')
 
-test('uploadFile sends base64 chunks through exec, verifies the checksum, then moves the file into place', async () => {
+test('uploadFile outside /workspace sends base64 chunks through exec, verifies the checksum, then moves the file into place', async () => {
   const data = new Uint8Array(150_000).map((_, i) => (i * 31 + 7) % 256)
-  const box = sandbox((args) => (args[2]!.includes('realpath') ? { exit_code: 0, stdout: '/workspace/input/a.bin\n' } : { exit_code: 0 }))
+  const box = sandbox((args) => (args[2]!.includes('realpath') ? { exit_code: 0, stdout: '/tmp/input/a.bin\n' } : { exit_code: 0 }))
 
-  const result = await box.client.uploadFile('a', 'input/a.bin', data)
+  const result = await box.client.uploadFile('a', '/tmp/input/a.bin', data)
 
-  expect(result).toEqual({ path: '/workspace/input/a.bin', size: 150_000, sha256: await sha256Hex(data) })
+  expect(result).toEqual({ path: '/tmp/input/a.bin', size: 150_000, sha256: await sha256Hex(data) })
   expect(box.calls.every((call) => call.url.endsWith('/agents/a/exec'))).toBe(true)
   // create, three chunks (72,000 bytes each at most), finalize
   expect(box.argv).toHaveLength(5)
   const partial = box.argv[0]![4]!
-  expect(partial).toMatch(/^input\/a\.bin\.upload-[0-9a-f-]{36}$/)
+  expect(partial).toMatch(/^\/tmp\/input\/a\.bin\.upload-[0-9a-f-]{36}$/)
   const chunks = box.argv.slice(1, 4)
   for (const chunk of chunks) {
     expect(chunk.slice(0, 2)).toEqual(['bash', '-c'])
@@ -944,28 +944,154 @@ test('uploadFile sends base64 chunks through exec, verifies the checksum, then m
   }
   const sent = Uint8Array.from(atob(chunks.map((chunk) => chunk[5]).join('')), (ch) => ch.charCodeAt(0))
   expect(sent).toEqual(data)
-  expect(box.argv[4]!.slice(4)).toEqual([partial, 'input/a.bin', result.sha256])
+  expect(box.argv[4]!.slice(4)).toEqual([partial, '/tmp/input/a.bin', result.sha256])
 })
 
-test('uploadFile writes a string as UTF-8 and an empty file with no chunk calls', async () => {
-  const text = sandbox(() => ({ exit_code: 0, stdout: '/workspace/note.txt\n' }))
-  const written = await text.client.uploadFile('a', '/workspace/note.txt', 'héllo')
+test('uploadFile outside /workspace writes a string as UTF-8 and an empty file with no chunk calls', async () => {
+  const text = sandbox(() => ({ exit_code: 0, stdout: '/tmp/note.txt\n' }))
+  const written = await text.client.uploadFile('a', '/tmp/note.txt', 'héllo')
   expect(written.size).toBe(6)
   expect(atob(text.argv[1]![5]!)).toBe(String.fromCharCode(...new TextEncoder().encode('héllo')))
 
-  const empty = sandbox(() => ({ exit_code: 0, stdout: '/workspace/empty\n' }))
-  expect((await empty.client.uploadFile('a', 'empty', new Uint8Array())).size).toBe(0)
+  const empty = sandbox(() => ({ exit_code: 0, stdout: '/tmp/empty\n' }))
+  expect((await empty.client.uploadFile('a', '/tmp/empty', new Uint8Array())).size).toBe(0)
   expect(empty.argv).toHaveLength(2) // create, finalize
 })
 
-test('uploadFile rejects and removes the partial file when a sandbox command fails', async () => {
+test('uploadFile outside /workspace rejects and removes the partial file when a sandbox command fails', async () => {
   const box = sandbox((args) => (args[2]?.includes('sha256sum') ? { exit_code: 3, stderr: 'checksum mismatch: got 00\n' } : { exit_code: 0 }))
 
-  await expect(box.client.uploadFile('a', 'a.txt', 'x')).rejects.toThrow('uploadFile: sandbox command exited 3: checksum mismatch: got 00')
+  await expect(box.client.uploadFile('a', '/tmp/a.txt', 'x')).rejects.toThrow('uploadFile: sandbox command exited 3: checksum mismatch: got 00')
 
   const partial = box.argv[0]![4]!
   expect(box.argv.at(-1)).toEqual(['rm', '-f', partial])
   await expect(box.client.uploadFile('a', '', 'x')).rejects.toThrow('path is required')
+})
+
+const STORAGE_URL = 'https://storage.test/files/f1?X-Amz-Signature=sekret'
+
+/** A stub Files API plus storage. `override` answers a step instead of the normal reply. */
+function filesApi(override: (step: string, call: Recorded) => Reply | Response | undefined = () => undefined) {
+  const steps: string[] = []
+  const h = harness((rec) => {
+    const step = `${rec.method} ${rec.url === STORAGE_URL ? 'storage' : rec.url.slice(BASE.length)}`
+    steps.push(step)
+    const custom = override(step, rec)
+    if (custom) return custom
+    if (step === 'POST /files') {
+      return { status: 201, body: JSON.stringify({ file_id: 'file_1', upload: { url: STORAGE_URL, method: 'PUT', headers: { 'x-amz-checksum-sha256': 'c2lnbmVk' } } }) }
+    }
+    if (step === 'POST /agents/a/files%3Aimport') {
+      const { file_id, path: target } = JSON.parse(rec.body as string) as { file_id: string; path: string }
+      const declared = JSON.parse(h.calls[0]!.body as string) as { size: number; sha256: string }
+      return jsonReply({ file_id, path: target, size: declared.size, sha256: declared.sha256 })
+    }
+    return {}
+  })
+  return { ...h, steps }
+}
+
+const FILES_STEPS = ['POST /files', 'PUT storage', 'POST /files/file_1%3Acomplete', 'POST /agents/a/files%3Aimport', 'POST /files/file_1/delete']
+
+test('uploadFile under /workspace creates, PUTs, completes, imports and deletes, and keeps the API key off storage', async () => {
+  const api = filesApi()
+  // A view into a larger buffer: only the view's own bytes may be sent.
+  const data = new Uint8Array(200_000).map((_, i) => (i * 31 + 7) % 256).subarray(10, 150_010)
+
+  const result = await api.client.uploadFile('a', 'input/a.bin', data)
+
+  const sha256 = await sha256Hex(data)
+  expect(result).toEqual({ path: '/workspace/input/a.bin', size: 150_000, sha256 })
+  expect(api.steps).toEqual(FILES_STEPS)
+  const [create, put, complete, imported, deleted] = api.calls as [Recorded, Recorded, Recorded, Recorded, Recorded]
+  expect(JSON.parse(create.body as string)).toEqual({ filename: 'upload.bin', size: 150_000, sha256 })
+  expect(put.headers).toEqual({ 'x-amz-checksum-sha256': 'c2lnbmVk' })
+  const body = put.body as Blob
+  expect(new Uint8Array(await body.arrayBuffer())).toEqual(data)
+  expect(body.type).toBe('') // a type would add a Content-Type header the caller did not choose
+  // Several chunks, not one, so Node's fetch can refresh its 300 s header timeout while writing.
+  const reader = body.stream().getReader()
+  expect((await reader.read()).value!.length).toBe(65_536)
+  await reader.cancel()
+  expect(JSON.parse(imported.body as string)).toEqual({ file_id: 'file_1', path: '/workspace/input/a.bin' })
+  for (const call of [create, complete, imported, deleted]) expect(call.headers.Authorization).toBe(`Bearer ${KEY}`)
+  expect(deleted.signal).toBeInstanceOf(AbortSignal)
+})
+
+test('uploadFile accepts every content type under /workspace, and still PUTs an empty file', async () => {
+  const bytes = new TextEncoder().encode('héllo')
+  for (const content of ['héllo', new Blob([bytes]), bytes.buffer as ArrayBuffer, bytes]) {
+    const api = filesApi()
+    expect((await api.client.uploadFile('a', '/workspace/note.txt', content)).size).toBe(6)
+    expect(new Uint8Array(await (api.calls[1]!.body as Blob).arrayBuffer())).toEqual(bytes)
+  }
+  const empty = filesApi()
+  expect((await empty.client.uploadFile('a', 'empty', '')).size).toBe(0)
+  expect(empty.steps).toEqual(FILES_STEPS)
+  expect((empty.calls[1]!.body as Blob).size).toBe(0)
+})
+
+test('uploadFile routes by path prefix alone and leaves the rest of the path to the server', async () => {
+  for (const [given, sent] of [['a/../b', '/workspace/a/../b'], ['../tmp/a', '/workspace/../tmp/a'], ['/workspace/d/', '/workspace/d/']] as const) {
+    const api = filesApi()
+    await api.client.uploadFile('a', given, 'x')
+    expect(JSON.parse(api.calls[3]!.body as string).path).toBe(sent)
+  }
+  for (const outside of ['/tmp/a', '/workspace2/a']) {
+    const box = sandbox(() => ({ exit_code: 0, stdout: `${outside}\n` }))
+    await box.client.uploadFile('a', outside, 'x')
+    expect(box.calls.every((call) => call.url.endsWith('/agents/a/exec'))).toBe(true)
+  }
+})
+
+test('uploadFile reports the failing step, deletes the stored file and never falls back to exec', async () => {
+  for (const [index, step] of FILES_STEPS.slice(0, 4).entries()) {
+    const api = filesApi((current) => current === step
+      ? { status: 409, body: step === 'PUT storage' ? '<Error><Code>refused</Code></Error>' : JSON.stringify({ error: { type: 'refused', message: 'no' } }) }
+      : undefined)
+    const error = await rejection(api.client.uploadFile('a', 'a.txt', 'x'))
+    expect(error).toBeInstanceOf(ZooworkError)
+    expect([error.status, error.type]).toEqual([409, 'refused'])
+    // Nothing to delete when the create itself was refused.
+    expect(api.steps).toEqual([...FILES_STEPS.slice(0, index + 1), ...(index === 0 ? [] : FILES_STEPS.slice(4))])
+  }
+})
+
+test('uploadFile keeps the outcome when the delete fails', async () => {
+  const failDelete = (step: string): Reply | undefined => (step === FILES_STEPS[4] ? { status: 500, body: 'cleanup' } : undefined)
+  expect((await filesApi(failDelete).client.uploadFile('a', 'a.txt', 'x')).path).toBe('/workspace/a.txt')
+  const both = filesApi((step) => (step === FILES_STEPS[2] ? { status: 422, body: '{"error":{"type":"checksum_mismatch"}}' } : failDelete(step)))
+  expect((await rejection(both.client.uploadFile('a', 'a.txt', 'x'))).type).toBe('checksum_mismatch')
+})
+
+test('uploadFile errors never carry the signed URL', async () => {
+  const everything = (error: Error): string => `${error.stack} ${JSON.stringify({ ...error })} ${String(error.cause)}`
+  const refused = filesApi((step) => (step === 'PUT storage' ? { status: 403, body: `<Error><Code>AccessDenied</Code><Resource>${STORAGE_URL}</Resource></Error>` } : undefined))
+  const denied = await rejection(refused.client.uploadFile('a', 'a.txt', 'x'))
+  expect(denied.message).toBe('uploadFile: storage answered HTTP 403 AccessDenied')
+  expect(everything(denied)).not.toContain('sekret')
+
+  // The status arrives, then reading the body fails with an error that quotes the URL.
+  const unreadable = (status: number) => filesApi((step) => (step === 'PUT storage'
+    ? new Response(new ReadableStream({ start: (c) => c.error(new Error(`reading ${STORAGE_URL} failed`)) }), { status })
+    : undefined))
+  const cut = unreadable(403)
+  const unread = await rejection(cut.client.uploadFile('a', 'a.txt', 'x'))
+  expect([unread.name, unread.status]).toEqual(['ZooworkError', 403])
+  expect(everything(unread)).not.toContain('sekret')
+  expect(cut.steps).toEqual([FILES_STEPS[0], FILES_STEPS[1], FILES_STEPS[4]])
+  const accepted = unreadable(200)
+  await accepted.client.uploadFile('a', 'a.txt', 'x')
+  expect(accepted.steps).toEqual(FILES_STEPS)
+
+  const broken = filesApi((step) => {
+    if (step === 'PUT storage') throw Object.assign(new TypeError(`request to ${STORAGE_URL} failed`), { cause: { code: 'ECONNRESET' } })
+    return undefined
+  })
+  const lost = await rejection(broken.client.uploadFile('a', 'a.txt', 'x'))
+  expect(lost.message).toBe('uploadFile: could not send the file to storage (ECONNRESET)')
+  expect(everything(lost)).not.toContain('sekret')
+  expect(broken.steps.at(-1)).toBe(FILES_STEPS[4])
 })
 
 // ── environments ───────────────────────────────────────────────────────────
